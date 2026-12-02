@@ -1,0 +1,22 @@
+name: Publish signed APK
+on:
+  push:
+    branches: [main]
+    paths: ['releases/LiuqiuYu-*.apk']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the signed APK and update notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+          apk="releases/LiuqiuYu-$tag.apk"
+          notes="docs/releases/$tag.md"
+          test -s "$apk" && test -s "$notes"
+          gh release create "$tag" "$apk" --target "$GITHUB_SHA" --title "LiuqiuYu $tag" --notes-file "$notes" --latest

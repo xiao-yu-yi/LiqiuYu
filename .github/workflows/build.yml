@@ -20,11 +20,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.1'
+
       - name: Install Android SDK packages
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "build-tools;35.0.0" "platforms;android-35" > /dev/null
+          "$SDKM" "build-tools;37.0.0" "platforms;android-37.0" > /dev/null
 
       - name: Decode signing key
         env:
@@ -42,19 +46,19 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./build.sh
+        run: bash build.sh
 
       - name: Name APK with version
         id: ver
         run: |
           v=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
           echo "name=$v" >> "$GITHUB_OUTPUT"
-          cp build/Fuguang.apk "build/Fuguang-$v.apk"
+          cp build/LiuqiuYu.apk "build/LiuqiuYu-$v.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Fuguang-${{ steps.ver.outputs.name }}
-          path: build/Fuguang-*.apk
+          name: LiuqiuYu-${{ steps.ver.outputs.name }}
+          path: build/LiuqiuYu-*.apk
 
       - name: Release notes from tag message
         if: startsWith(github.ref, 'refs/tags/v')
@@ -67,6 +71,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: build/Fuguang-*.apk
+          files: build/LiuqiuYu-*.apk
           body_path: ${{ runner.temp }}/notes.md
           generate_release_notes: true

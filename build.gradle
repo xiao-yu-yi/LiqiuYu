@@ -1,0 +1,39 @@
+buildscript {
+    dependencies {
+        classpath 'org.jetbrains.kotlin:kotlin-stdlib:2.4.10'
+        classpath 'org.jetbrains.kotlin:kotlin-reflect:2.4.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.10"
+    }
+}
+plugins {
+    id 'com.android.application' version '9.3.2'
+}
+
+android {
+    namespace 'io.liuqiuyu.app'
+    compileSdk { version = release(37) { minorApiLevel = 0 } }
+    buildToolsVersion '37.0.0'
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        buildConfigField 'long', 'BUILD_TIME_MILLIS', "${System.currentTimeMillis()}L"
+        applicationId 'io.liuqiuyu.app'
+        minSdk 31
+        targetSdk 35
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes { release { minifyEnabled = false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+        resources.srcDirs = ['build/module-resources']
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    compileOnly files('libs/libxposed-api-102.jar', 'build/hidden-stubs.jar')
+    implementation files('libs/libxposed-service-102.jar', 'libs/libxposed-interface-102.jar', 'libs/dexkit-2.3.0.aar', 'libs/flatbuffers-java-23.5.26.jar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.4.10'
+}

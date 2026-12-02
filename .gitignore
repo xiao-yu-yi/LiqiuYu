@@ -17,3 +17,6 @@ fw/
 .vscode/
 *.iml
 .DS_Store
+
+# 本地旧签名备份
+signing-backups/
