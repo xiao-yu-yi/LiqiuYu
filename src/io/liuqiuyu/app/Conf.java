@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.SharedPreferences;
 import android.util.Log;
@@ -17,7 +17,7 @@ import io.github.libxposed.api.XposedInterface;
  */
 final class Conf {
     static final String GROUP = "config";
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String PREFIX = "persist.land.";
 
     private static volatile SharedPreferences prefs;

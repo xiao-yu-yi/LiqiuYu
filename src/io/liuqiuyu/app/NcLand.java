@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.res.Configuration;
 import android.os.Handler;
@@ -27,7 +27,7 @@ import io.github.libxposed.api.XposedModule;
  *   nc_land_side    left = 时间日期在左、通知在右（默认）/ right = 时间日期在右、通知在左
  */
 final class NcLand {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String SYSUI = "com.android.systemui";
     private final XposedModule module;
     private volatile boolean on = true, clockRight;

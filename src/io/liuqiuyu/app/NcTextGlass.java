@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.res.Configuration;
 import android.graphics.RuntimeShader;
@@ -12,7 +12,7 @@ import java.util.WeakHashMap;
 
 /** 在通知中心的文字笔画内渲染通知卡的玻璃预设。 */
 final class NcTextGlass {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final ThreadLocal<Float> APPLYING_BLUR = new ThreadLocal<>();
     private static final int CONTENT_TYPE = 2;
     private static final int GLYPH_EFFECT = 4;

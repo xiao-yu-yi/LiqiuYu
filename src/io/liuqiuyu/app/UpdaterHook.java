@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.pm.ApplicationInfo;
 import android.os.SystemClock;
@@ -42,7 +42,7 @@ import org.luckypray.dexkit.wrap.DexMethod;
  */
 final class UpdaterHook {
     static final String PKG = "com.bbk.updater";
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String KEY = "persist.land.updater_no_autocheck";
     private static final String STRATEGY = "com.bbk.updater.check.strategy.UpdateCheckStrategy";
     private static final String RESULT = "com.bbk.updater.bean.UpdateCheckResultInfo";
@@ -176,7 +176,7 @@ final class UpdaterHook {
         p.setProperty("check_task", md.toDexMethod().serialize());
         File tmp = new File(dir, CACHE + "." + android.os.Process.myPid());
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            p.store(out, "Fuguang DexKit cache");
+            p.store(out, "LiuqiuYu DexKit cache");
         } catch (Throwable t) {
             Log.w(TAG, "dexkit cache write: " + t);
         }

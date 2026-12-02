@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -44,7 +44,7 @@ import io.github.libxposed.api.XposedModule;
  * 时间放大后超出可用宽度（如开启显秒）时自动缩小到正好一行，不会被换行。
  */
 final class NcHeader {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String HEADER = "com.vivo.systemuiplugin.systemui.statusbar.header.VivoQSHeader";
     private static final String CONTAINER = "com.vivo.systemuiplugin.systemui.VivoSimpleHeaderContainer";
     private static final String PKG = "com.vivo.systemuiplugin";

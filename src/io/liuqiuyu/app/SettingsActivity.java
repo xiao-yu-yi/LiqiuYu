@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -35,17 +35,17 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 
 /**
- * 浮光设置界面：青绿强调色、柔和卡片与清晰的文字层级（纯代码，无 AndroidX）。
- * 顶栏保留系统玻璃材质及渐变回退，页面与弹窗共用浅色 / 深色配色。
+ * LiuqiuYu 设置界面：iOS 大标题、分组设置与悬浮液态玻璃导航（纯代码，无 AndroidX）。
+ * 页面与弹窗共用浅色 / 深色配色。
  */
 public class SettingsActivity extends Activity {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final PathInterpolator EASE_DOWN = new PathInterpolator(0.25f, 0.1f, 0.25f, 1f);
     private static final PathInterpolator EASE_UP = new PathInterpolator(0.33f, 0f, 0.67f, 1f);
     private static final PathInterpolator EASE_SWITCH = new PathInterpolator(0.2f, 0f, 0.1f, 1f);
 
     static final String EXTRA_PAGE = "page", PAGE_ISLAND = "island", PAGE_SYSGLASS = "sysglass", PAGE_NC = "nc",
-            PAGE_COPY = "copy";
+            PAGE_ABOUT = "about";
     private boolean dark, island, sysglass, nc;
     private int cBg, cCard, cTitle, cSummary, cHeading, cDivider, cAccent, cTrackOff, cRingOff, cPress, cChevron, cCircle, cIcon;
 
@@ -53,20 +53,39 @@ public class SettingsActivity extends Activity {
     private LinearLayout root;
     private ScrollView scroll;
     private FrameLayout bar;
-    private View backBtn;
-    private LinearLayout bottomNav;
+    private OvalGlassNavigation bottomNav;
+    private TextView compactTitle;
+
+    @Override protected void attachBaseContext(Context base) {
+        var pref = base.getSharedPreferences("ui", MODE_PRIVATE);
+        Configuration cfg = new Configuration(base.getResources().getConfiguration());
+        int mode = pref.getInt("appearance",0);
+        if (mode != 0) cfg.uiMode = (cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | (mode == 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        cfg.densityDpi = Math.round(base.getResources().getDisplayMetrics().densityDpi * (themeScale(pref) / 100f));
+        super.attachBaseContext(base.createConfigurationContext(cfg));
+    }
+
+    static int themeScale(android.content.SharedPreferences prefs) {
+        return prefs.getInt("scale_percent", 85 + 5 * prefs.getInt("scale", 3));
+    }
 
     private void palette() {
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         if (dark) {
-            cBg = 0xFF101817; cCard = 0xFF1A2423; cTitle = 0xFFF0F6F4; cSummary = 0xFFADBDB7;
-            cHeading = 0xFF95B2A8; cDivider = 0x14FFFFFF; cAccent = 0xFF72DCC0; cTrackOff = 0x29FFFFFF;
-            cRingOff = 0x4DFFFFFF; cPress = 0x1AFFFFFF; cChevron = 0x59FFFFFF; cCircle = 0xFF263632; cIcon = 0xFFF0F6F4;
+            cBg = 0xFF000000; cCard = 0xFF1C1C1E; cTitle = 0xFFF5F5F7; cSummary = 0xFF98989F;
+            cHeading = 0xFF98989F; cDivider = 0xFF38383A; cAccent = 0xFF6BA6FF; cTrackOff = 0xFF39393D;
+            cRingOff = 0xFF636366; cPress = 0x24FFFFFF; cChevron = 0xFF636366; cCircle = 0xFF2C2C2E; cIcon = cTitle;
         } else {
-            cBg = 0xFFF2F6F4; cCard = 0xFFFFFFFF; cTitle = 0xFF1B302A; cSummary = 0xFF63776F;
-            cHeading = 0xFF59786C; cDivider = 0x10233E34; cAccent = 0xFF147D65; cTrackOff = 0x14233E34;
-            cRingOff = 0x33000000; cPress = 0x0F000000; cChevron = 0x4D000000; cCircle = 0xFFE5EFEA; cIcon = 0xFF1B302A;
+            cBg = 0xFFF2F2F7; cCard = 0xFFFFFFFF; cTitle = 0xFF1C1C1E; cSummary = 0xFF73737C;
+            cHeading = 0xFF73737C; cDivider = 0xFFDCDCE1; cAccent = 0xFF007AFF; cTrackOff = 0xFFE5E5EA;
+            cRingOff = 0xFFC7C7CC; cPress = 0x14000000; cChevron = 0xFFC7C7CC; cCircle = 0xFFE5E5EA; cIcon = cTitle;
         }
+    int accent = ui().getInt("accent",0);
+        if (ui().getBoolean("monet",false)) {
+            int seed = ui().getInt("monet_accent", 0);
+            cAccent = seed == 0 ? getColor(dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600) : ACCENTS[seed];
+        }
+        else if (accent != 0) cAccent = ACCENTS[accent];
     }
 
     @Override
@@ -77,6 +96,8 @@ public class SettingsActivity extends Activity {
         sysglass = PAGE_SYSGLASS.equals(getIntent().getStringExtra(EXTRA_PAGE));
         nc = PAGE_NC.equals(getIntent().getStringExtra(EXTRA_PAGE));
         palette();
+        if (android.os.Build.VERSION.SDK_INT >= 34) ThemeBack.install(this, ui().getBoolean("predictive_back", false), this::onBackPressed);
+        else if (android.os.Build.VERSION.SDK_INT == 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::onBackPressed);
         Window w = getWindow();
         w.setStatusBarColor(Color.TRANSPARENT);
         w.setNavigationBarColor(Color.TRANSPARENT);
@@ -137,8 +158,8 @@ public class SettingsActivity extends Activity {
         return true;
     }
 
-    private boolean copyPage() {
-        return PAGE_COPY.equals(getIntent().getStringExtra(EXTRA_PAGE));
+    private boolean aboutPage() {
+        return PAGE_ABOUT.equals(getIntent().getStringExtra(EXTRA_PAGE));
     }
 
     @Override
@@ -156,6 +177,11 @@ public class SettingsActivity extends Activity {
 
     private void build() {
         frame = new FrameLayout(this);
+        boolean subPage = currentPage().equals("theme") || aboutPage();
+        int barHeight = subPage ? 52 : 44;
+        boolean referencePage = currentPage().isEmpty() || subPage;
+        frame.setBackgroundColor(referencePage && !dark ? 0xfff7f7f7 : cBg);
+        updVer = null;
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
@@ -166,31 +192,47 @@ public class SettingsActivity extends Activity {
         scroll.addView(root);
         frame.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-        buildBar();
+        buildBar(subPage, barHeight);
         buildBottomNav();
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            // 初始不占用紧凑栏高度；大标题上滑后再显示浮层。
+            float progress = Math.max(0f, Math.min(1f, (y - dp(12)) / (float) dp(36)));
+            if (!subPage) bar.setAlpha(progress);
+            bottomNav.invalidate();
+        });
         frame.setOnApplyWindowInsetsListener((v, in) -> {
             android.graphics.Insets s = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bar.getLayoutParams();
-            lp.height = s.top + dp(64);
+            lp.height = s.top + dp(barHeight);
             bar.setLayoutParams(lp);
             bar.setPadding(0, s.top, 0, 0);
-            root.setPadding(s.left, s.top + dp(64) + dp(12), s.right, s.bottom + dp(104));
+            boolean floating = ui().getBoolean("floating_nav",true);
+            int navSpace = floating ? 116 : 66;
+            root.setPadding(s.left, s.top + dp(subPage ? barHeight + 3 : 8), s.right, s.bottom + dp(subPage ? 24 : navSpace));
             FrameLayout.LayoutParams navLp = (FrameLayout.LayoutParams) bottomNav.getLayoutParams();
-            navLp.leftMargin = s.left + dp(22);
-            navLp.rightMargin = s.right + dp(22);
-            navLp.bottomMargin = s.bottom + dp(12);
+            int available = frame.getWidth() - s.left - s.right;
+            int side = Math.max(dp(16), (available - dp(480)) / 2);
+            navLp.height = floating ? dp(104) : dp(66) + s.bottom;
+            bottomNav.setPadding(0, 0, 0, floating ? 0 : s.bottom);
+            navLp.leftMargin = s.left + (floating ? side : 0);
+            navLp.rightMargin = s.right + (floating ? side : 0);
+            navLp.bottomMargin = floating ? s.bottom + dp(12) : 0;
             bottomNav.setLayoutParams(navLp);
+            bottomNav.invalidate();
             return WindowInsets.CONSUMED;
         });
         setContentView(frame);
 
-        buildIntro();
-        if (!Prop.remote()) buildInactive();
+        if (!subPage) buildPageHeader();
+        if (aboutPage()) buildAboutPage();
+        else if (currentPage().equals("settings")) buildManagerSettings();
+        else if (currentPage().equals("theme")) buildThemeSettings();
+        else if (currentPage().isEmpty()) buildModulePage();
+        else if (!Prop.remote()) buildInactive();
         else if (island) buildIsland();
         else if (sysglass) buildSysGlass();
         else if (nc) buildNc();
-        else if (copyPage()) buildCopy();
-        else buildMain();
+        else buildModulePage();
     }
 
     private String currentPage() {
@@ -207,175 +249,409 @@ public class SettingsActivity extends Activity {
         build();
     }
 
-    /** 固定悬浮的玻璃风格主导航；每个入口切换到独立设置页面。 */
     private void buildBottomNav() {
-        bottomNav = new LinearLayout(this);
-        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
-        bottomNav.setGravity(Gravity.CENTER);
-        bottomNav.setPadding(dp(7), dp(7), dp(7), dp(7));
-        GradientDrawable glass = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xF02A3936, 0xE61B2927} : new int[]{0xF7FFFFFF, 0xEAF5F8F5});
-        glass.setCornerRadius(dp(30));
-        glass.setStroke(Math.max(1, dp(0.7f)), dark ? 0x357FE4CA : 0x50FFFFFF);
-        bottomNav.setBackground(glass);
-        bottomNav.setElevation(dp(12));
-        bottomNav.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(30));
-            }
-        });
-        bottomNav.setClipToOutline(true);
-        String[] labels = {"首页", "原子岛", "系统玻璃", "通知中心", "分享"};
-        String[] pages = {"", PAGE_ISLAND, PAGE_SYSGLASS, PAGE_NC, PAGE_COPY};
-        int selected = java.util.Arrays.asList(pages).indexOf(currentPage());
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(3), dp(4), dp(3), dp(4));
-            if (i == selected) {
-                GradientDrawable active = new GradientDrawable();
-                active.setColor(withAlpha(cAccent, dark ? 0x28 : 0x19));
-                active.setCornerRadius(dp(22));
-                item.setBackground(active);
-            }
-            NavGlyph glyph = new NavGlyph(this, i, i == selected);
-            item.addView(glyph, new LinearLayout.LayoutParams(dp(24), dp(23)));
-            TextView label = text(labels[i], 10, i == selected ? cAccent : cSummary, i == selected);
-            label.setPadding(0, dp(2), 0, 0);
-            item.addView(label);
-            item.setContentDescription(labels[i]);
-            item.setClickable(true);
-            item.setFocusable(true);
-            item.setOnClickListener(v -> navigate(pages[index]));
-            bottomNav.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1f));
+        String[] pages = {"", PAGE_ISLAND, PAGE_SYSGLASS, PAGE_NC, "settings"};
+        int selected = aboutPage() || currentPage().equals("theme") ? 4 : Math.max(0, java.util.Arrays.asList(pages).indexOf(currentPage()));
+        boolean floating = ui().getBoolean("floating_nav",true);
+        bottomNav = new OvalGlassNavigation(this, scroll, cBg, dark, floating, ui().getBoolean("toolbar_blur",true), selected, index -> navigate(pages[index]));
+        if (ui().getBoolean("navigation_badge", true) && Prop.service() != null) {
+            try { bottomNav.showScopeCount(Prop.service().getScope().size()); }
+            catch (Exception e) { Log.w(TAG, "Cannot read module scope", e); }
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.leftMargin = lp.rightMargin = dp(22);
+        if (currentPage().equals("theme") || aboutPage()) bottomNav.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(104),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.leftMargin = lp.rightMargin = dp(16);
         lp.bottomMargin = dp(12);
         frame.addView(bottomNav, lp);
-        bottomNav.post(() -> {
-            if (applyButtonGlass(bottomNav)) bottomNav.setBackground(null);
-        });
     }
 
     private final class NavGlyph extends View {
         private final int kind;
-        private final boolean active;
+        private final int tint;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        NavGlyph(Context context, int kind, boolean active) {
+        NavGlyph(Context context, int kind, int tint) {
             super(context);
             this.kind = kind;
-            this.active = active;
+            this.tint = tint;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             canvas.save();
-            canvas.scale(getWidth() / 24f, getHeight() / 23f);
-            paint.setColor(active ? cAccent : cSummary);
+            canvas.scale(getWidth() / 24f, getHeight() / 24f);
+            paint.setColor(tint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.8f);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
+            path.reset();
             if (kind == 0) {
-                path.reset(); path.moveTo(3, 11); path.lineTo(12, 3); path.lineTo(21, 11);
-                path.moveTo(6, 10); path.lineTo(6, 20); path.lineTo(18, 20); path.lineTo(18, 10);
-                canvas.drawPath(path, paint); canvas.drawLine(10, 20, 10, 14, paint); canvas.drawLine(14, 20, 14, 14, paint);
+                path.moveTo(3, 10.5f); path.lineTo(12, 3); path.lineTo(21, 10.5f);
+                path.moveTo(5, 9); path.lineTo(5, 20); path.lineTo(10, 20); path.lineTo(10, 14);
+                path.lineTo(14, 14); path.lineTo(14, 20); path.lineTo(19, 20); path.lineTo(19, 9);
+                canvas.drawPath(path, paint);
             } else if (kind == 1) {
-                RectF r = new RectF(2, 6, 22, 17);
-                canvas.drawRoundRect(r, 5.5f, 5.5f, paint);
-                canvas.drawCircle(7, 11.5f, 1.1f, paint); canvas.drawLine(11, 11.5f, 18, 11.5f, paint);
+                canvas.drawRoundRect(2, 6, 22, 18, 6, 6, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(7, 12, 1.6f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawLine(12, 12, 17, 12, paint);
             } else if (kind == 2) {
-                RectF a = new RectF(3, 3, 16, 19), b = new RectF(8, 8, 21, 22);
-                canvas.drawRoundRect(a, 3.5f, 3.5f, paint); canvas.drawRoundRect(b, 3.5f, 3.5f, paint);
-            } else if (kind == 4) {
-                canvas.drawLine(7, 12, 17, 6, paint);
-                canvas.drawLine(7, 12, 17, 18, paint);
-                canvas.drawCircle(5, 12, 2.5f, paint);
-                canvas.drawCircle(19, 5, 2.5f, paint);
-                canvas.drawCircle(19, 19, 2.5f, paint);
+                canvas.drawRoundRect(3, 3, 17, 17, 3, 3, paint);
+                path.moveTo(8, 21); path.lineTo(18, 21);
+                path.quadTo(21, 21, 21, 18); path.lineTo(21, 8);
+                canvas.drawPath(path, paint);
+                canvas.drawLine(7, 8, 10, 5, paint);
+            } else if (kind == 3) {
+                path.moveTo(5, 17); path.lineTo(6.5f, 14); path.lineTo(6.5f, 9);
+                path.cubicTo(6.5f, 2, 17.5f, 2, 17.5f, 9);
+                path.lineTo(17.5f, 14); path.lineTo(19, 17); path.close();
+                canvas.drawPath(path, paint);
+                canvas.drawArc(10, 18, 14, 22, 15, 150, false, paint);
             } else {
-                RectF r = new RectF(4, 2.5f, 20, 20.5f);
-                canvas.drawRoundRect(r, 3, 3, paint);
-                canvas.drawLine(8, 8, 16, 8, paint); canvas.drawLine(8, 12, 16, 12, paint); canvas.drawLine(8, 16, 14, 16, paint);
+                canvas.drawCircle(12, 12, 9, paint);
+                canvas.drawLine(12, 11, 12, 17, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(12, 7, 1.1f, paint);
             }
             canvas.restore();
         }
     }
 
-    /** 页面介绍随内容滚动，模块状态只依据实际服务连接显示。 */
-    private void buildIntro() {
-        boolean home = !island && !sysglass && !nc && !copyPage();
-        LinearLayout intro = new LinearLayout(this);
-        intro.setOrientation(LinearLayout.VERTICAL);
-        intro.setPadding(dp(24), dp(24), dp(24), dp(24));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xFF203C33, 0xFF1B2C2D} : new int[]{0xFFDDEFE5, 0xFFE8F2F4});
-        bg.setCornerRadius(dp(28));
-        bg.setStroke(Math.max(1, dp(0.5f)), dark ? 0x2072DCC0 : 0x30FFFFFF);
-        intro.setBackground(bg);
-        TextView eyebrow = text(home ? "F U G U A N G" : "浮光 · 界面定制", 11, cHeading, true);
-        intro.addView(eyebrow);
-        String title = home ? "让界面，轻盈一点" : island ? "灵动之间，自有光感" : sysglass ? "光影，融入系统" : nc ? "信息，井然有序" : "分享你的灵感";
-        TextView headline = text(title, home ? 26 : 23, cTitle, true);
-        headline.setPadding(0, dp(10), 0, dp(8));
-        intro.addView(headline);
-        String description = home ? "从原子岛到通知中心，调出属于你的质感。"
-                : island ? "调整玻璃材质与折射，让每次展开都更细腻。"
-                : sysglass ? "细调模糊、透明度与高光，找到舒适的层次。"
-                : nc ? "整理时间、日期与通知，让重要信息一目了然。"
-                : "用一段小忧鱼分享码，收藏或分享整套参数。";
-        TextView summary = text(description, 13, cSummary, false);
-        summary.setLineSpacing(dp(3), 1f);
-        intro.addView(summary);
-        if (home) {
-            TextView status = text(Prop.remote() ? "●  模块已连接" : "○  等待模块连接", 12, cAccent, true);
-            status.setPadding(dp(12), dp(7), dp(12), dp(7));
-            GradientDrawable chip = new GradientDrawable();
-            chip.setColor(dark ? 0xFF203F35 : 0xFFF2FAF5);
-            chip.setCornerRadius(dp(16));
-            status.setBackground(chip);
-            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
-            sl.topMargin = dp(18);
-            intro.addView(status, sl);
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.leftMargin = lp.rightMargin = dp(20);
-        lp.bottomMargin = dp(20);
-        root.addView(intro, lp);
+    private String pageTitle() {
+        return island ? "原子岛" : sysglass ? "液态玻璃" : nc ? "通知中心" : aboutPage() ? "关于" : currentPage().equals("settings") ? "设置" : currentPage().equals("theme") ? "主题" : "LiuqiuYu";
     }
 
-    /** 首页：各功能入口 + 通用设置。原子岛相关全部收进「原子岛」二级页。 */
-    private void buildMain() {
-        heading("功能", false);
-        Card c = card();
-        c.link("原子岛", "玻璃材质、深浅色反相、高级参数", () ->
-                navigate(PAGE_ISLAND));
-        c.link("系统液态玻璃", "控制中心、通知、锁屏通知等，不含原子岛", () ->
-                navigate(PAGE_SYSGLASS));
-        c.link("通知中心", "顶部时间、日期大号居中", () ->
-                navigate(PAGE_NC));
-        c.link("抄作业", "一段分享码分享整套参数", () ->
-                navigate(PAGE_COPY));
+    /** iOS 大标题随内容滚动，顶栏在滚动后显示紧凑标题。 */
+    private void buildPageHeader() {
+        boolean manager = currentPage().isEmpty();
+        TextView title = text(pageTitle(), manager ? 30 : 34, cTitle, !manager);
+        title.setLetterSpacing(0f);
+        title.setAccessibilityHeading(true);
+        title.setPadding(dp(22), dp(4), dp(22), dp(8));
+        root.addView(title);
+        if (island || sysglass || nc) {
+            String description = island ? "让每次展开，都更自然。" : sysglass ? "光影与通透，恰到好处。"
+                    : nc ? "重要信息，按你的习惯排列。" : "从细节开始，定制你的系统。";
+            TextView subtitle = text(description, 14, cSummary, false);
+            subtitle.setPadding(dp(22), 0, dp(22), dp(14));
+            root.addView(subtitle);
+        }
+    }
 
-        heading("系统升级", true);
-        c = card();
-        c.toggle("禁止检查更新", "系统升级不再检查更新，一律显示已是最新版本，红点与更新提醒随之消失。需要升级时先关闭本开关",
+    private android.widget.ImageView appArtwork(int size) {
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setImageResource(getResources().getIdentifier("app_artwork", "drawable", getPackageName()));
+        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(size * 0.23f));
+            }
+        });
+        image.setClipToOutline(true);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return image;
+    }
+
+    private void buildModulePage() {
+        boolean active = Prop.remote();
+        String framework = frameworkInfo();
+        Card status = card();
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(18));
+        surface.setColor(active ? (dark ? 0xff1e3d29 : 0xffdffae4) : cCard);
+        status.setBackground(surface);
+        FrameLayout hero = new FrameLayout(this);
+        hero.setPadding(dp(16), dp(14), dp(16), dp(12));
+        int ink = active ? (dark ? 0xffd6ebdd : 0xff1f4d2e) : cTitle;
+        View mark = new View(this) {
+            private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                canvas.save(); canvas.scale(getWidth()/24f,getHeight()/24f);
+                pen.setStyle(Paint.Style.STROKE); pen.setStrokeWidth(2); pen.setStrokeCap(Paint.Cap.ROUND);
+                pen.setColor(active ? 0xff36b96a : cSummary); canvas.drawCircle(12,12,9.5f,pen);
+                if (active) { Path path = new Path(); path.moveTo(7,12); path.lineTo(10.5f,15.5f); path.lineTo(17,9); canvas.drawPath(path,pen); }
+                else canvas.drawLine(8,12,16,12,pen);
+                canvas.restore();
+            }
+        };
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mark.setTranslationX(dp(43)); mark.setTranslationY(dp(43));
+        hero.addView(mark, new FrameLayout.LayoutParams(dp(150),dp(150),Gravity.BOTTOM|Gravity.RIGHT));
+        hero.setClipToPadding(false);
+        LinearLayout caption = new LinearLayout(this);
+        caption.setOrientation(LinearLayout.VERTICAL);
+        caption.addView(text(active ? "模块已激活" : "模块未连接", 22, ink, true));
+        caption.addView(text(active ? framework : "未连接 LSPosed 服务", 15, ink, false));
+        hero.addView(caption);
+        hero.addView(text(active ? "运行中" : "请在框架中启用模块", 15, ink, false), new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT));
+        status.addView(hero, new LinearLayout.LayoutParams(-1, dp(150)));
+        Card info = card();
+        info.setPadding(dp(16),dp(16),dp(16),dp(16));
+        String version = curVersion();
+        try { version += " (" + getPackageManager().getPackageInfo(getPackageName(),0).getLongVersionCode() + ")"; } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(new java.util.Date(BuildConfig.BUILD_TIME_MILLIS));
+        String[][] items = {{"系统版本",android.os.Build.DISPLAY},{"应用版本",version},{"Android 版本",android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")"},{"LSPosed 版本",framework},{"构建时间",stamp},{"设备型号",android.os.Build.MODEL}};
+        for (String[] item : items) {
+            TextView label = text(item[0],17,cTitle,true); if (info.getChildCount() != 0) label.setPadding(0,dp(24),0,0);
+            info.addView(label); TextView value = text(item[1],14,cSummary,false); value.setPadding(0,dp(2),0,0); info.addView(value);
+        }
+        card().link("重启系统界面", "重新加载 SystemUI，需要 root", this::confirmRestartSysui);
+        if (!active) buildInactive();
+    }
+
+    private String frameworkInfo() {
+        var s = Prop.service();
+        if (s == null) return "未连接";
+        try { return s.getFrameworkName() + " " + s.getFrameworkVersion() + " · API " + s.getApiVersion(); }
+        catch (RuntimeException e) { return "框架信息不可用"; }
+    }
+
+    private void buildManagerSettings() {
+        card().link("主题", "外观、配色与界面缩放", () -> navigate("theme"));
+        Card tools = card();
+        if (Prop.remote()) tools.toggle("调试日志", "记录模块诊断信息", "persist.land.island_glass_debug", "0");
+        else tools.row("调试日志", "未连接 LSPosed", null, null);
+        tools.link("发送日志", "分享或保存诊断报告", this::diagnosticOptions);
+        tools.link("关于", "项目介绍、作者与开源引用", () -> navigate(PAGE_ABOUT));
+        buildUpdateSettings();
+        if (Prop.remote()) {
+            buildSystemTools();
+            buildCopy();
+        } else {
+            heading("参数分享与本机备份", true);
+            card().row("未连接 LSPosed", "连接模块后即可导入、导出和备份参数", null, null);
+            buildInactive();
+        }
+    }
+
+    private void buildThemeSettings() {
+        boolean floating = ui().getBoolean("floating_nav", true);
+        boolean blur = ui().getBoolean("toolbar_blur", true);
+        View preview = new View(this) {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            void box(Canvas canvas, float left, float top, float right, float bottom, int radius, int color) {
+                paint.setColor(color);
+                canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                float unit = getResources().getDisplayMetrics().density;
+                float w = getWidth() / unit, h = getHeight() / unit;
+                canvas.save();
+                canvas.scale(unit, unit);
+                paint.setColor(cTitle);
+                paint.setTextSize(12);
+                canvas.drawText("LiuqiuYu", 10, 32, paint);
+                box(canvas, 8, 40, w - 8, 80, 6, withAlpha(cAccent, 46));
+                box(canvas, 8, 86, w - 8, h - 34, 6, cCard);
+                int edge = floating ? 14 : 0;
+                box(canvas, edge, h - 29, w - edge, h - 3, floating ? 13 : 0, blur ? cCircle : cCard);
+                for (int i = 0; i < 5; i++) {
+                    float x = edge + (i + .5f) * (w - 2 * edge) / 5;
+                    box(canvas, x - 3, h - 19, x + 3, h - 12, 2, i == 0 ? cAccent : cSummary);
+                }
+                canvas.restore();
+            }
+        };
+        GradientDrawable shell = new GradientDrawable();
+        shell.setColor(cBg);
+        shell.setCornerRadius(dp(20));
+        shell.setStroke(dp(1), cDivider);
+        preview.setBackground(shell);
+        preview.setClipToOutline(true);
+        preview.setContentDescription("主题预览");
+        android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        int width = Math.min(dp(200), Math.round((bounds.width() - dp(24)) * .4f));
+        float ratio = Math.max(.4f, Math.min(.65f, (float) bounds.width() / bounds.height()));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(width, Math.round(width / ratio));
+        pp.gravity = Gravity.CENTER_HORIZONTAL;
+        pp.topMargin = dp(32);
+        pp.bottomMargin = dp(48);
+        root.addView(preview, pp);
+
+        Segmented modes = new Segmented(this, new String[]{"跟随系统", "浅色", "深色"}, ui().getInt("appearance", 0));
+        modes.onPick = mode -> saveThemeInt("appearance", mode);
+        card().addView(modes, new LinearLayout.LayoutParams(-1, -2));
+        Card colors = card();
+        themeToggle(colors, "启用 Monet 颜色", null, "monet", false);
+        boolean monet = ui().getBoolean("monet", false);
+        if (monet || ui().getInt("accent", 0) != 0) {
+            String key = monet ? "monet_accent" : "accent";
+            int selected = ui().getInt(key, 0);
+            colors.link("强调色", COLOR_NAMES[selected], () -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("强调色").setSingleChoiceItems(COLOR_NAMES, selected, (dialog, index) -> {
+                        dialog.dismiss();
+                        saveThemeInt(key, index);
+                    }).show());
+        }
+        Card nav = card();
+        themeToggle(nav, "模糊", "启用顶栏和底栏的模糊效果", "toolbar_blur", true);
+        themeToggle(nav, "悬浮底栏", "使用 Apple 风格的悬浮底栏", "floating_nav", true);
+        themeToggle(nav, "导航栏角标", "在模块页签显示已授权的作用域应用数量", "navigation_badge", true);
+        Card controls = card();
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            themeToggle(controls, "预测性返回手势", "启用对预测性返回手势的支持", "predictive_back", false);
+        }
+        int percent = themeScale(ui());
+        TextView value = valueText();
+        value.setText(percent + "%");
+        LinearLayout block = controls.block("界面缩放", "调整全局显示比例", value);
+        Slider scale = new Slider(this);
+        scale.max = 30;
+        scale.setIndex(Math.max(0, Math.min(30, percent - 80)));
+        scale.onChange = (index, finished) -> {
+            value.setText((80 + index) + "%");
+            if (finished) saveThemeInt("scale_percent", 80 + index);
+        };
+        block.addView(scale, new LinearLayout.LayoutParams(-1, -2));
+        value.setOnClickListener(v -> {
+            android.widget.EditText field = new android.widget.EditText(this);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            field.setText(String.valueOf(percent));
+            field.selectAll();
+            new android.app.AlertDialog.Builder(this).setTitle("界面缩放（80%–110%）").setView(field)
+                    .setNegativeButton("取消", null).setPositiveButton("确定", (dialog, button) -> {
+                        try { saveThemeInt("scale_percent", Math.max(80, Math.min(110, Integer.parseInt(field.getText().toString())))); }
+                        catch (NumberFormatException e) { toast("请输入有效百分比"); }
+                    }).show();
+        });
+    }
+
+    private void themeToggle(Card card, String title, String summary, String key, boolean fallback) {
+        card.toggle(title, summary, () -> ui().getBoolean(key, fallback), checked -> {
+            ui().edit().putBoolean(key, checked).apply();
+            recreate();
+            return true;
+        });
+    }
+
+    private void saveThemeInt(String key, int value) {
+        ui().edit().putInt(key, value).apply();
+        recreate();
+    }
+
+    static final String[] COLOR_NAMES = {"默认", "红色", "紫色", "蓝色", "青色", "绿色", "橙色"};
+    static final int[] ACCENTS = {0,0xffc44244,0xff8751bb,0xff3279cf,0xff008894,0xff38824e,0xffc96720};
+
+    private void diagnosticOptions() {
+        new android.app.AlertDialog.Builder(this).setTitle("诊断报告").setItems(new String[]{"分享报告", "保存到文件"}, (dialog,which) -> {
+            if (which == 0) collectReport(null);
+            else startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"LiuqiuYu-diagnostics.txt"), 4901);
+        }).setNegativeButton("取消",null).show();
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request,result,data);
+        if (request == 4901 && result == RESULT_OK && data != null && data.getData() != null) collectReport(data.getData());
+    }
+    private void collectReport(android.net.Uri destination) {
+        String header = "LiuqiuYu " + curVersion() + "\n" + android.os.Build.MODEL + " · " + android.os.Build.DISPLAY + "\n" + frameworkInfo() + "\n";
+        new Thread(() -> {
+            StringBuilder report = new StringBuilder(header);
+            try {
+                Process p = new ProcessBuilder("logcat","-d","-t","300","-s","LiuqiuYu:V").redirectErrorStream(true).start();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                    String line; while (report.length() < 48000 && (line = r.readLine()) != null) report.append(line).append('\n');
+                } finally { p.destroy(); }
+            } catch (Exception e) { report.append("无法读取应用日志"); }
+            try {
+                if (destination != null) try (java.io.OutputStream out = getContentResolver().openOutputStream(destination,"wt")) {
+                    out.write(report.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) {
+                    if (destination == null) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report.toString()),"分享诊断报告"));
+                    else toast("诊断报告已保存");
+                }});
+            } catch (Exception e) { runOnUiThread(() -> toast("无法保存诊断报告")); }
+        },"module-report").start();
+    }
+
+    private void buildSystemTools() {
+        Card c = card();
+        c.toggle("屏蔽系统升级检查", "关闭系统更新检查及红点提醒，需要升级时关闭本项",
                 () -> "1".equals(Prop.get(K_NO_AUTOCHECK, "0").trim()), on -> {
                     if (!Prop.set(K_NO_AUTOCHECK, on ? "1" : "0")) return false;
                     if (on) ensureUpdaterScope();
                     return true;
                 });
+        footer("参数通过 LSPosed 模块通道保存。");
+    }
 
-        heading("设置", true);
-        c = card();
-        c.toggle("设置首页入口", "在设置顶部显示浮光", "persist.land.settings_entry", "1");
-        c.link("重启系统界面", "重启 SystemUI，模块更新后需重启一次才会加载新代码（需要 root）", this::confirmRestartSysui);
-        buildAbout();
-        footer("修改即时生效，无需 root（重启系统界面除外）。");
+    private void buildAboutPage() {
+        Card profile = card();
+        profile.setGravity(Gravity.CENTER_HORIZONTAL);
+        profile.setPadding(dp(20), dp(20), dp(20), dp(20));
+        profile.addView(appArtwork(64), new LinearLayout.LayoutParams(dp(64), dp(64)));
+        TextView name = text("LiuqiuYu", 24, cTitle, true);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(12), 0, 0);
+        profile.addView(name);
+        TextView description = text("适用于 OriginOS 7 的 LSPosed 模块", 14, cSummary, false);
+        description.setGravity(Gravity.CENTER);
+        description.setPadding(0, dp(4), 0, 0);
+        profile.addView(description);
+        TextView version = text("版本 " + curVersion(), 13, cSummary, false);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0, dp(6), 0, 0);
+        profile.addView(version);
+
+        Card intro = aboutSection("项目介绍");
+        intro.setPadding(dp(18), dp(16), dp(18), dp(16));
+        TextView detail = text("LiuqiuYu 是小忧鱼基于开源项目 FucSuperX 二次开发的 OriginOS 7 模块。它关注的是每天都会碰到的小细节。下拉时最先看到的那行日期，调音量时拇指旁的那束高光，还有消息浮现时，卡片背后透出的一点壁纸颜色，都值得慢慢打磨。\n\n"
+                + "每次屏幕亮起，我都希望是你发来的一句「想你了」。", 15, cTitle, false);
+        detail.setLineSpacing(dp(3), 1f);
+        intro.addView(detail);
+        TextView credits = text("原作者酷安@Dchigve\n二次开发　小忧鱼", 13, cSummary, false);
+        credits.setPadding(0, dp(10), 0, 0);
+        credits.setLineSpacing(dp(2), 1f);
+        intro.addView(credits);
+
+        Card features = aboutSection("功能特性");
+        String[][] highlights = {{"原子岛", "调整玻璃材质、文字对比度与刷新率。"},
+                {"系统液态玻璃", "调节系统面板的背景模糊、染色和透明度。"},
+                {"通知中心", "自定义时钟字体、日期布局与横屏分栏。"}};
+        for (String[] item : highlights) {
+            TextView label = text(item[0], 17, cTitle, true);
+            label.setPadding(dp(16), dp(10), dp(16), 0);
+            features.addView(label);
+            TextView summary = text(item[1], 14, cSummary, false);
+            summary.setPadding(dp(16), dp(2), dp(16), dp(10));
+            features.addView(summary);
+        }
+        Card libs = aboutSection("开源引用");
+        for (String[] lib : new String[][]{{"libxposed", "102"}, {"DexKit", "2.3.0"}, {"FlatBuffers", "23.5.26"}, {"Kotlin", "2.4.10"}}) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(dp(16), dp(8), dp(16), dp(8));
+            row.addView(text(lib[0], 16, cTitle, false), new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(text(lib[1], 16, cSummary, false));
+            libs.addView(row);
+        }
+        Card links = aboutSection("项目链接");
+        links.link("二次开发作者 · 小忧鱼（酷安）", null, () -> openCoolapk(AUTHOR_COOLAPK_UID));
+        links.link("项目仓库", null, () -> openBrowser("https://github.com/" + REPO));
+        links.link("原作者酷安@Dchigve", null, () -> openCoolapk(ORIGINAL_COOLAPK_UID));
+        Card notes = aboutSection("免责声明");
+        notes.setPadding(dp(18), dp(10), dp(18), dp(10));
+        for (String line : new String[]{
+                "本模块永久免费，官方发布渠道可免费下载。",
+                "禁止冒充作者或官方渠道盗卖模块、收取授权费。项目依照 GNU GPL v3 许可证开源。",
+                "本模块仅适配 OriginOS 7。请在使用前备份参数，自行承担修改系统界面的风险。遇到异常时，可在 LSPosed 中停用模块。"
+        }) {
+            TextView note = text(line, 14, cSummary, false);
+            note.setPadding(0, dp(5), 0, dp(5));
+            note.setLineSpacing(dp(2), 1f);
+            notes.addView(note);
+        }
+    }
+
+    private Card aboutSection(String title) {
+        TextView label = text(title, 14, cAccent, false);
+        label.setAccessibilityHeading(true);
+        label.setPadding(dp(24), dp(20), dp(24), 0);
+        root.addView(label);
+        return card();
     }
 
     /** 重启系统界面前确认：状态栏、通知中心等会短暂消失。 */
@@ -417,7 +693,7 @@ public class SettingsActivity extends Activity {
     private void rootDenied() {
         new DialogBuilder()
                 .setTitle("需要 root 权限")
-                .setMessage("重启系统界面需要 root。请在 KernelSU 等 root 管理器中为浮光授予超级用户权限，然后重试。")
+                .setMessage("重启系统界面需要 root。请在 KernelSU 等 root 管理器中为LiuqiuYu授予超级用户权限，然后重试。")
                 .setNegativeButton("知道了", null)
                 .setPositiveButton("重试", (d, w) -> restartSysui())
                 .show();
@@ -425,56 +701,106 @@ public class SettingsActivity extends Activity {
 
     private void buildIsland() {
         boolean cp = copyBanner("island");
-        heading("总开关", cp);
+        heading("启用", cp);
         Card c = card();
         c.toggle("调节原子岛", "关闭后原子岛完全恢复系统原版，切换时原子岛会自动重启", "persist.land.island_glass_on", "1");
-
-        heading("玻璃材质", true);
+        heading("外观", true);
         c = card();
         c.segmented("材质强度", null, "persist.land.island_glass", "folder",
                 new String[]{"strong", "medium", "folder"}, new String[]{"强", "中", "T0"});
+        c.toggle("深浅色反相", "背景偏亮时反色文字、音乐按钮与进度条", "persist.land.island_glass_invert", "1");
+        heading("动画与刷新", true);
+        c = card();
         c.toggle("过渡动画保持玻璃", "应用打开/收回原子岛时也使用材质", "persist.land.island_glass_trans", "1");
         c.toggle("逐帧同步材质区域", "修正插值动画期间材质错位", "persist.land.island_glass_sync", "1");
-        c.toggle("深浅色反相", "背景偏亮时反色文字、音乐按钮与进度条", "persist.land.island_glass_invert", "1");
-
-        heading("高级参数", true);
-        c = card();
-        c.segmented("材质 contentType", null, "persist.land.island_glass_ct", "2",
-                new String[]{"0", "1", "2"}, new String[]{"0", "1", "2"});
         c.segmented("材质刷新率", "动画有撕裂感时可尝试固定为屏幕刷新率", "persist.land.island_glass_fps", "0",
                 new String[]{"0", "60", "90", "120", "144"}, new String[]{"自动", "60", "90", "120", "144"});
+
+        heading("光学调节", true);
+        c = card();
         c.slider("模糊半径", "0 为不模糊", "persist.land.island_glass_blur", "0.06", 0f, 0.3f, 0.005f, false, 3);
         c.slider("折射强度", "拖到最左端为材质默认值", "persist.land.island_glass_refr", "220", 0f, 300f, 5f, true, 0);
         c.slider("折射范围", "拖到最左端为材质默认值", "persist.land.island_glass_refr_r", "48", 0f, 120f, 1f, true, 0);
-        c.toggle("诊断日志", "输出 [diag] 日志", "persist.land.island_glass_debug", "0");
 
-        footer("点按滑块右侧的数值可恢复默认。修改即时生效，无需 root。");
+        heading("开发选项", true);
+        c = card();
+        c.segmented("材质 contentType", null, "persist.land.island_glass_ct", "2",
+                new String[]{"0", "1", "2"}, new String[]{"0", "1", "2"});
+        c.toggle("诊断日志", "输出 [diag] 日志", "persist.land.island_glass_debug", "0");
+        footer("点按滑块右侧数值恢复默认，修改即时生效。");
     }
 
     /** 系统液态玻璃：SystemUI 内除原子岛外的全部材质。全部为倍数，1.00 = 系统原值。 */
+    private void buildStylePacks() {
+        heading("玻璃预设", true);
+        Card styles = card();
+        for (int i = 0; i < Pack.STYLES.length; i++) {
+            final int slot = i;
+            styles.link(Pack.STYLES[i], i == 0 ? "清晰透底 · 边缘强折射" : "侧边音量条材质", () -> selectStyle(slot));
+        }
+    }
+
+    private void selectStyle(int slot) {
+        if (!Prop.remote()) { toast(WRITE_FAIL); return; }
+        java.util.Map<String,String> values = currentValues();
+        int last = ui().getInt("glass_style_slot", -1);
+        android.content.SharedPreferences.Editor cache = ui().edit();
+        for (String[] row : Pack.STYLE_VALUES) {
+            String key = row[0];
+            if (last >= 0 && last < Pack.STYLES.length && Prop.using(Pack.section(key))
+                    && !Prop.raw(Pack.PK + key, "").isEmpty())
+                cache.putString("style_" + last + "_" + key, values.get(key));
+        }
+        cache.apply();
+        for (String[] row : Pack.STYLE_VALUES)
+            values.put(row[0], ui().getString("style_" + slot + "_" + row[0], row[slot + 1]));
+        if (!Prop.writePack(values, java.util.Arrays.asList(Pack.SECTIONS))) { toast(WRITE_FAIL); return; }
+        ui().edit().putInt("glass_style_slot", slot).putString(K_PACK_NAME, Pack.STYLES[slot]).apply();
+        toast("已使用「" + Pack.STYLES[slot] + "」");
+        rebuild();
+    }
+
     private void buildSysGlass() {
+        buildStylePacks();
         boolean cp = copyBanner("sysglass");
-        heading("总开关", cp);
+        heading("启用与范围", cp);
         Card c = card();
         c.toggle("调节系统液态玻璃", "关闭后完全使用系统原版参数", "persist.land.sysglass", "1");
-        c.toggle("排除其他系统弹窗", "指纹验证弹窗、小窗 / 分屏菜单、原子工作台入口等不在通知栏 / 控制中心 / 锁屏里的材质保持系统原样",
+        c.toggle("排除其他系统弹窗", "指纹验证、小窗菜单等保持系统原样；音量面板不受此项排除",
                 "persist.land.sysglass_excl_other", "0");
 
-        heading("液态玻璃材质", true);
+        heading("玻璃外观与布局", true);
+        c = card();
+        c.toggle("面板光学调节", "通知卡使用下方折射和高光参数；侧边栏需勾选 com.vivo.upslide", "persist.land.sysglass_panel_optics", "0");
+        c.toggle("控制中心自定义布局", "连接控件优先，其次是亮度与音量。重启系统界面后生效",
+                "persist.land.sysglass_control_layout", "0");
+        c.toggle("音量面板玻璃", "展开面板和滑块使用玻璃材质，重新展开面板后生效",
+                "persist.land.sysglass_volume_fallback", "0");
+
+        heading("桌面小组件", true);
+        c = card();
+        c.toggle("小组件液态玻璃", "需要在 LSPosed 作用域中勾选系统桌面", "persist.land.widget_glass", "0");
+
+        heading("桌面文件夹", true);
+        c = card();
+        c.toggle("文件夹液态玻璃", "文件夹图标和展开面板 · 需要勾选系统桌面作用域", "persist.land.folder_glass", "0");
+        c.slider("文件夹模糊", "越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
+        c.slider("文件夹折射强度", "圆角边缘的折射程度", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
+
+        heading("材质与通透", true);
         c = card();
         c.slider("材质强度", "染色层不透明度倍数，越小越通透", "persist.land.sysglass_tint", "1.15", 0f, 3f, 0.05f, false, 2);
         c.slider("模糊半径", "倍数", "persist.land.sysglass_blur", "1.35", 0f, 3f, 0.05f, false, 2);
         c.slider("饱和度", "倍数", "persist.land.sysglass_sat", "1.15", 0f, 3f, 0.05f, false, 2);
         c.slider("整体不透明度", "倍数", "persist.land.sysglass_alpha", "0.92", 0f, 1f, 0.05f, false, 2);
 
-        heading("样式 0（控制中心等三层材质）", true);
+        heading("控制中心滑条与卡片", true);
         c = card();
-        c.slider("材质强度", "染色层不透明度倍数", "persist.land.sysglass_zero_tint", "1.1", 0f, 3f, 0.05f, false, 2);
-        c.slider("模糊半径", "倍数", "persist.land.sysglass_zero_blur", "1.25", 0f, 3f, 0.05f, false, 2);
+        c.slider("状态色覆盖", "滑条、快捷开关、侧边栏和消息通知的底色保留比例", "persist.land.sysglass_control_fill", "0.25", 0f, 1f, 0.05f, false, 2);
 
         heading("背景", true);
         c = card();
-        c.slider("背景模糊", "通知 / 控制中心背景模糊倍数", "persist.land.sysglass_bg_blur", "1.5", 0.05f, 5f, 0.05f, false, 2);
+        c.slider("背景模糊", "0 为透明，正数调节通知中心和控制中心的背景模糊", "persist.land.sysglass_bg_blur", "1.5", 0f, 5f, 0.05f, false, 2);
 
         heading("高级参数", true);
         c = card();
@@ -483,7 +809,7 @@ public class SettingsActivity extends Activity {
         c.slider("边缘高光强度", "倍数", "persist.land.sysglass_light", "1.5", 0f, 3f, 0.05f, false, 2);
         c.slider("边缘高光宽度", "倍数", "persist.land.sysglass_light_w", "1.1", 0f, 3f, 0.05f, false, 2);
 
-        footer("所有数值为相对系统原值的倍数，点按滑块右侧数值恢复 1.00。修改即时生效，无需 root。原子岛不受本页影响。");
+        footer("两套预设可分别微调。系统玻璃使用倍数；原子岛和时钟文字在各自页面调整。");
     }
 
     /** 通知中心：顶部时间 / 日期的大小与位置，控制中心不受影响。 */
@@ -494,12 +820,12 @@ public class SettingsActivity extends Activity {
         c.toggle("大号居中", "日期在上、时间放大在下，均水平居中", "persist.land.nc_bigclock", "1");
         c.toggle("日期单行", "日期与星期显示在同一行", "persist.land.nc_date_oneline", "1");
         c.toggle("显示农历", "在公历日期后显示农历月日", "persist.land.nc_date_lunar", "0");
+        heading("尺寸与间距", true);
+        c = card();
         c.slider("时间字号", "相对系统原字号的倍数，超出屏幕宽度时自动缩小", "persist.land.nc_clock_scale", "2", 1f, 3f, 0.05f, false, 2);
         c.slider("下移距离", "整体向下移动，单位 dp（竖屏）", "persist.land.nc_clock_offset", "42", 0f, 200f, 1f, false, 0);
         c.slider("时钟与通知间距", "竖屏大号居中时微调间距（dp），0 为默认", "persist.land.nc_notify_gap", "0", -24f, 120f, 1f, false, 0);
-        c.toggle("上滑顶部模糊", "上滑通知时渐进模糊延长到时间下方，通知不再与时间重叠", "persist.land.nc_top_blur", "1");
-        c.slider("模糊延伸", "模糊在时间下方再延伸的距离，单位 dp", "persist.land.nc_top_blur_ext", "40", 0f, 200f, 1f, false, 0);
-        c.slider("模糊渐入", "上滑这段距离内模糊逐渐出现，单位 dp，0 为立即出现（系统原版）", "persist.land.nc_top_blur_fade", "60", 0f, 200f, 1f, false, 0);
+
 
         heading("字体", true);
         c = card();
@@ -513,6 +839,11 @@ public class SettingsActivity extends Activity {
                         "HA", "HA 衬线", "HA 方形", "圆体", "衬线", "粗衬线",
                         "镂空", "内线", "丝线", "窄体", "紧凑"});
         c.slider("字重", "仅对自选字体生效，点按数值恢复字体默认", "persist.land.nc_clock_wght", "-1", 100f, 900f, 50f, true, 0);
+        heading("滚动与背景", true);
+        c = card();
+        c.toggle("上滑顶部模糊", "上滑通知时渐进模糊延长到时间下方，通知不再与时间重叠", "persist.land.nc_top_blur", "1");
+        c.slider("模糊延伸", "模糊在时间下方再延伸的距离，单位 dp", "persist.land.nc_top_blur_ext", "40", 0f, 200f, 1f, false, 0);
+        c.slider("模糊渐入", "上滑这段距离内模糊逐渐出现，单位 dp，0 为立即出现（系统原版）", "persist.land.nc_top_blur_fade", "60", 0f, 200f, 1f, false, 0);
         buildNcTextGlass();
 
         heading("横屏", true);
@@ -561,12 +892,12 @@ public class SettingsActivity extends Activity {
 
                         @Override
                         public void onScopeRequestFailed(String message) {
-                            runOnUiThread(() -> toast("请在 LSPosed 中为浮光勾选系统升级（" + UPDATER + "）后重启手机"));
+                            runOnUiThread(() -> toast("请在 LSPosed 中为LiuqiuYu勾选系统升级（" + UPDATER + "）后重启手机"));
                         }
                     });
         } catch (Throwable t) {
             Log.w(TAG, "request scope: " + t);
-            toast("请在 LSPosed 中为浮光勾选系统升级（" + UPDATER + "）后重启手机");
+            toast("请在 LSPosed 中为LiuqiuYu勾选系统升级（" + UPDATER + "）后重启手机");
         }
     }
 
@@ -574,12 +905,11 @@ public class SettingsActivity extends Activity {
     private void buildInactive() {
         heading("模块未激活", false);
         Card c = card();
-        c.row("未连接 LSPosed 服务", "浮光通过 LSPosed 模块通道读写配置，需要先在 LSPosed 中激活模块", null, null);
-        c.row("1. 启用模块", "打开 LSPosed 管理器 → 模块 → 打开浮光的启用开关", null, null);
-        c.row("2. 勾选作用域", "系统界面 com.android.systemui、com.vivo.systemuiplugin、设置 com.android.settings，"
+        c.row("未连接 LSPosed 服务", "LiuqiuYu通过 LSPosed 模块通道读写配置，需要先在 LSPosed 中激活模块", null, null);
+        c.row("1. 启用模块", "打开 LSPosed 管理器 → 模块 → 打开LiuqiuYu的启用开关", null, null);
+        c.row("2. 勾选作用域", "系统界面 com.android.systemui、com.vivo.systemuiplugin，"
                 + "使用「禁止检查更新」时再勾选系统升级 com.bbk.updater", null, null);
         c.row("3. 软重启", "在 LSPosed 管理器右上角菜单选择「软重启」（或直接重启手机），之后重新进入本页", null, null);
-        if (!island && !sysglass && !nc && !copyPage()) buildAbout();
         footer("已激活仍显示本页：确认 LSPosed 版本支持 libxposed API 101 及以上，且软重启后模块已加载。");
     }
 
@@ -589,20 +919,40 @@ public class SettingsActivity extends Activity {
     /** 该功能正在使用参数包时在页首提示；返回是否显示了提示（决定下一个分组标题的上边距）。 */
     private boolean copyBanner(String sec) {
         if (!Prop.using(sec)) return false;
-        heading("抄作业", false);
+        heading("参数包", false);
         Card c = card();
         c.link("正在使用参数包", "本页修改会存进参数包（总开关除外）", () ->
-                navigate(PAGE_COPY));
+                navigate("settings"));
         return true;
     }
 
     private void buildCopy() {
-        heading("分享", false);
-        Card c = card();
-        c.link("导出参数包", "复制当前参数的分享码", this::exportPack);
-        c.link("导入参数包", "自动读取剪贴板，也可手动粘贴", this::importPack);
+        heading("参数分享", true);
+        LinearLayout actions = new LinearLayout(this);
+        String[] labels = {"导出分享码", "导入分享码"};
+        for (int i = 0; i < 2; i++) {
+            final boolean export = i == 0;
+            TextView button = text(labels[i], 16, cAccent, true);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(dp(50));
+            GradientDrawable surface = new GradientDrawable();
+            surface.setColor(cCard);
+            surface.setCornerRadius(dp(16));
+            button.setBackground(surface);
+            button.setFocusable(true);
+            button.setOnClickListener(v -> { if (export) exportPack(); else importPack(); });
+            pressScale(button);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i == 0) bp.rightMargin = dp(12);
+            actions.addView(button, bp);
+        }
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(54));
+        ap.leftMargin = ap.rightMargin = dp(20);
+        root.addView(actions, ap);
+        Card c;
 
-        heading("使用参数包", true);
+        buildStylePacks();
+        heading("当前参数包", true);
         c = card();
         int[] cnt = packCounts();
         boolean loaded = java.util.Arrays.stream(cnt).sum() > 0;
@@ -617,7 +967,7 @@ public class SettingsActivity extends Activity {
         }
         if (loaded) c.link("清除参数包", "删除参数包并关闭以上开关", this::clearPack);
 
-        heading("备份", true);
+        heading("本机备份", true);
         c = card();
         c.link("备份当前参数", "存为备份，可命名", () ->
                 askName("备份当前参数", "", n -> saveBackup(n, currentValues())));
@@ -655,7 +1005,7 @@ public class SettingsActivity extends Activity {
 
     private void copyText(String s) {
         android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("浮光参数包", s));
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("LiuqiuYu参数包", s));
     }
 
     private void exportPack() {
@@ -731,7 +1081,7 @@ public class SettingsActivity extends Activity {
             toast(WRITE_FAIL);
             return;
         }
-        ui().edit().putString(K_PACK_NAME, name).apply();
+        ui().edit().remove("glass_style_slot").putString(K_PACK_NAME, name).apply();
         toast("已开始使用「" + name + "」");
         rebuild();
     }
@@ -759,7 +1109,7 @@ public class SettingsActivity extends Activity {
                     if (!Prop.clearPack(p == null ? null : p.values)) {
                         toast(WRITE_FAIL);
                     } else {
-                        ui().edit().remove(K_PACK_NAME).apply();
+                        ui().edit().remove(K_PACK_NAME).remove("glass_style_slot").apply();
                         toast("已清除参数包");
                     }
                     rebuild();
@@ -964,91 +1314,40 @@ public class SettingsActivity extends Activity {
 
     // ---------------- 顶栏 ----------------
 
-    private void buildBar() {
+    private void buildBar(boolean subPage, int height) {
         bar = new FrameLayout(this);
-        frame.addView(bar, new FrameLayout.LayoutParams(-1, dp(88), Gravity.TOP));
-
-        // 返回键：38dp 圆形，左 20dp，垂直居中
-        backBtn = new View(this) {
-            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override
-            protected void onDraw(Canvas c) {
-                p.setColor(cIcon);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(dp(2f));
-                p.setStrokeCap(Paint.Cap.ROUND);
-                p.setStrokeJoin(Paint.Join.ROUND);
-                float cx = getWidth() / 2f - dp(1.5f), cy = getHeight() / 2f, s = dp(5.5f);
-                c.drawLine(cx + s * 0.55f, cy - s, cx - s * 0.45f, cy, p);
-                c.drawLine(cx - s * 0.45f, cy, cx + s * 0.55f, cy + s, p);
-            }
-        };
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(cCircle);
-        backBtn.setBackground(circle);
-        backBtn.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        backBtn.setElevation(dp(dark ? 0 : 3));
-        backBtn.setOutlineAmbientShadowColor(0x40000000);
-        backBtn.setOutlineSpotShadowColor(0x33000000);
-        backBtn.setContentDescription("返回");
-        pressScale(backBtn);
-        backBtn.setOnClickListener(v -> { if (!currentPage().isEmpty()) navigate(""); else finish(); });
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.START | Gravity.CENTER_VERTICAL);
-        bl.leftMargin = dp(20);
-        bar.addView(backBtn, bl);
-
-        TextView title = text(island ? "原子岛" : sysglass ? "系统液态玻璃" : nc ? "通知中心" : copyPage() ? "抄作业" : "浮光", 18, cTitle, true);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL);
-        tl.leftMargin = dp(68);
-        tl.topMargin = dp(2); // 与系统 OriginUI 顶栏标题基线对齐
-        bar.addView(title, tl);
-
-        bar.post(this::applyBarMaterial);
-        backBtn.post(() -> {
-            if (applyButtonGlass(backBtn)) {
-                backBtn.setBackground(null); // 玻璃成功：去掉实色底（与 OriginUI 一致）
-                backBtn.setOutlineProvider(new ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(View v, Outline o) {
-                        o.setOval(0, 0, v.getWidth(), v.getHeight());
-                    }
-                });
-            }
-        });
-    }
-
-    /**
-     * 复刻 OriginUI 顶栏圆形按钮（VToolbarMenuGroupView）的玻璃参数（设置 WLAN 页实测）：
-     * setMaterial(409 浅 / 411 深, 1) → 圆角 = 半径 → alpha 1 → FPS 60 → 内描边高光 (-1, 0.6, 0, 1, 1, 3, 0.64)。
-     */
-    private boolean applyButtonGlass(View v) {
-        Class<?> f = float.class, i = int.class;
-        try {
-            Object r = View.class.getMethod("setMaterial", i, i).invoke(v, dark ? 411 : 409, 1);
-            if (!Boolean.TRUE.equals(r)) {
-                Log.w(TAG, "button glass: setMaterial returned " + r);
-                return false;
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "button glass unavailable: " + t);
-            return false;
+        bar.setAlpha(subPage ? 1f : 0f);
+        frame.addView(bar, new FrameLayout.LayoutParams(-1, dp(height), Gravity.TOP));
+        FrameLayout content = new FrameLayout(this);
+        bar.addView(content, new FrameLayout.LayoutParams(-1, dp(height), Gravity.BOTTOM));
+        compactTitle = text(pageTitle(), 17, cTitle, true);
+        compactTitle.setGravity(Gravity.CENTER);
+        compactTitle.setAlpha(1f);
+        content.addView(compactTitle, new FrameLayout.LayoutParams(-1, -1));
+        if (subPage) {
+            compactTitle.setAccessibilityHeading(true);
+            android.widget.ImageButton back = new android.widget.ImageButton(this);
+            back.setPadding(0, 0, 0, 0);
+            back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            back.setImageResource(R.drawable.ic_back_chevron);
+            back.setColorFilter(dark ? Color.WHITE : Color.BLACK);
+            back.setContentDescription("返回设置");
+            back.setOnClickListener(v -> navigate("settings"));
+            GradientDrawable tint = new GradientDrawable();
+            tint.setShape(GradientDrawable.OVAL);
+            tint.setColor(dark ? 0x20ffffff : 0x11858b96);
+            back.setBackground(tint);
+            back.setElevation(dp(1));
+            android.graphics.drawable.Drawable rim = getDrawable(R.drawable.glass_back_rim).mutate();
+            rim.setAlpha(dark ? 115 : 255);
+            back.setForeground(rim);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START | Gravity.CENTER_VERTICAL);
+            lp.setMarginStart(dp(12));
+            content.addView(back, lp);
+            back.post(() -> applyRoundedGlass(back, back.getHeight() / 2f));
         }
-        float rad = Math.min(v.getWidth(), v.getHeight()) / 2f;
-        tryCall(v, "setMaterialCornerRadius", new Class<?>[]{f, f, f, f}, rad, rad, rad, rad);
-        tryCall(v, "setMaterialAlpha", new Class<?>[]{f}, 1f);
-        tryCall(v, "setMaterialFPS", new Class<?>[]{i, boolean.class}, 60, true);
-        tryCall(v, "setGlassEffectInnerStrokeLight", new Class<?>[]{i, f, f, f, f, i, f}, -1, 0.6f, 0f, 1f, 1f, 3, 0.64f);
-        Log.i(TAG, "button glass on (" + (dark ? 411 : 409) + ")");
-        return true;
-    }
-
-    private static void tryCall(View v, String name, Class<?>[] types, Object... args) {
-        try {
-            View.class.getMethod(name, types).invoke(v, args);
-        } catch (Throwable t) {
-            Log.w(TAG, name + ": " + t);
-        }
+        if (ui().getBoolean("toolbar_blur",true)) bar.post(this::applyBarMaterial);
+        else bar.setBackgroundColor(cBg);
     }
 
     /** 复刻 VToolbar（AIOS）：setMaterial(0,1) → setMaterialCustomized → setMaterialGradientAdd（底部渐隐）。 */
@@ -1116,8 +1415,9 @@ public class SettingsActivity extends Activity {
 
     void heading(LinearLayout parent, String s, boolean gapAbove) {
         TextView t = text(s, 13, cHeading, true);
+        t.setLetterSpacing(0.015f);
         t.setAccessibilityHeading(true);
-        t.setPadding(dp(24), gapAbove ? dp(26) : dp(4), dp(24), dp(10));
+        t.setPadding(dp(24), gapAbove ? dp(26) : dp(8), dp(24), dp(10));
         parent.addView(t);
     }
 
@@ -1128,7 +1428,9 @@ public class SettingsActivity extends Activity {
     Card card(LinearLayout parent) {
         Card c = new Card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.leftMargin = lp.rightMargin = dp(20);
+        boolean manager = parent == root && (aboutPage() || currentPage().isEmpty() || currentPage().equals("settings") || currentPage().equals("theme"));
+        lp.leftMargin = lp.rightMargin = dp(manager ? 12 : 20);
+        if (manager) lp.topMargin = dp(12);
         parent.addView(c, lp);
         return c;
     }
@@ -1175,8 +1477,7 @@ public class SettingsActivity extends Activity {
             setOrientation(VERTICAL);
             GradientDrawable g = new GradientDrawable();
             g.setColor(cCard);
-            g.setCornerRadius(dp(24));
-            g.setStroke(Math.max(1, dp(0.5f)), cDivider);
+            g.setCornerRadius(dp(18));
             setBackground(g);
             setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             setClipToOutline(true);
@@ -1195,7 +1496,8 @@ public class SettingsActivity extends Activity {
             View d = new View(getContext());
             d.setBackgroundColor(cDivider);
             LayoutParams lp = new LayoutParams(-1, Math.max(1, dp(0.5f)));
-            lp.leftMargin = lp.rightMargin = dp(20);
+            lp.leftMargin = dp(18);
+            lp.rightMargin = 0;
             addView(d, lp);
         }
 
@@ -1204,13 +1506,13 @@ public class SettingsActivity extends Activity {
             divider();
             LinearLayout box = new LinearLayout(getContext());
             box.setOrientation(VERTICAL);
-            box.setPadding(dp(20), dp(18), dp(20), dp(18));
+            box.setPadding(dp(18), dp(16), dp(18), dp(16));
             LinearLayout top = new LinearLayout(getContext());
             top.setOrientation(HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout texts = new LinearLayout(getContext());
             texts.setOrientation(VERTICAL);
-            texts.addView(text(title, 16, cTitle, true));
+            texts.addView(text(title, 16, cTitle, false));
             if (summary != null) {
                 TextView s = text(summary, 13, cSummary, false);
                 s.setPadding(0, dp(5), 0, 0);
@@ -1233,20 +1535,27 @@ public class SettingsActivity extends Activity {
             PressRow r = new PressRow(getContext());
             r.setOrientation(HORIZONTAL);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setMinimumHeight(dp(summary == null ? 60 : 88));
-            r.setPadding(dp(20), dp(16), dp(20), dp(16));
-            if (!island && !sysglass && !nc && !copyPage()) {
-                int icon = "原子岛".equals(title) ? 0 : "系统液态玻璃".equals(title) ? 1
-                        : "通知中心".equals(title) ? 2 : "抄作业".equals(title) ? 3 : -1;
-                if (icon >= 0) {
-                    LayoutParams il = new LayoutParams(dp(42), dp(42));
-                    il.rightMargin = dp(14);
-                    r.addView(featureIcon(icon), il);
+            r.setMinimumHeight(dp(summary == null ? 54 : 76));
+            r.setPadding(dp(18), dp(13), dp(18), dp(13));
+            if (currentPage().isEmpty()) {
+                int glyph = "原子岛".equals(title) ? 1 : "液态玻璃".equals(title) ? 2
+                        : "通知中心".equals(title) ? 3 : "关于与参数分享".equals(title) ? 4 : -1;
+                if (glyph >= 0) {
+                    FrameLayout badge = new FrameLayout(getContext());
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setColor(glyph == 1 ? 0xFF5856D6 : glyph == 2 ? 0xFF007AFF : glyph == 3 ? 0xFFFF9500 : 0xFF8E8E93);
+                    bg.setCornerRadius(dp(8));
+                    badge.setBackground(bg);
+                    badge.addView(new NavGlyph(getContext(), glyph, Color.WHITE),
+                            new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+                    LayoutParams bp = new LayoutParams(dp(32), dp(32));
+                    bp.rightMargin = dp(13);
+                    r.addView(badge, bp);
                 }
             }
             LinearLayout texts = new LinearLayout(getContext());
             texts.setOrientation(VERTICAL);
-            texts.addView(text(title, 16, cTitle, true));
+            texts.addView(text(title, 16, cTitle, false));
             if (summary != null) {
                 TextView s = text(summary, 13, cSummary, false);
                 s.setPadding(0, dp(5), 0, 0);
@@ -1487,67 +1796,12 @@ public class SettingsActivity extends Activity {
 
     private TextView valueText() {
         TextView value = text("", 14, cAccent, true);
-        value.setPadding(dp(10), dp(6), dp(10), dp(6));
+        value.setPadding(dp(6), dp(4), dp(6), dp(4));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(withAlpha(cAccent, dark ? 0x20 : 0x10));
+        bg.setColor(Color.TRANSPARENT);
         bg.setCornerRadius(dp(10));
         value.setBackground(bg);
         return value;
-    }
-
-    /** 首页入口图形，使用矢量绘制避免依赖系统表情字体。 */
-    private View featureIcon(int kind) {
-        View icon = new View(this) {
-            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            final RectF rect = new RectF();
-
-            @Override
-            protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                canvas.save();
-                canvas.scale(getWidth() / 42f, getHeight() / 42f);
-                p.setColor(cAccent);
-                p.setStrokeWidth(1.8f);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                p.setStrokeJoin(Paint.Join.ROUND);
-                p.setStyle(Paint.Style.STROKE);
-                if (kind == 0) {
-                    rect.set(8, 14, 34, 28);
-                    canvas.drawRoundRect(rect, 7, 7, p);
-                    canvas.drawCircle(15, 21, 2, p);
-                    canvas.drawLine(22, 21, 28, 21, p);
-                } else if (kind == 1) {
-                    rect.set(10, 8, 28, 27);
-                    canvas.drawRoundRect(rect, 5, 5, p);
-                    rect.set(16, 15, 33, 34);
-                    canvas.drawRoundRect(rect, 5, 5, p);
-                } else if (kind == 2) {
-                    rect.set(10, 9, 32, 33);
-                    canvas.drawRoundRect(rect, 5, 5, p);
-                    canvas.drawLine(15, 16, 27, 16, p);
-                    canvas.drawLine(15, 22, 27, 22, p);
-                    canvas.drawLine(15, 28, 23, 28, p);
-                } else {
-                    canvas.drawLine(15, 22, 27, 14, p);
-                    canvas.drawLine(15, 22, 27, 30, p);
-                    for (float[] point : new float[][]{{13, 22}, {29, 12}, {29, 32}}) {
-                        p.setStyle(Paint.Style.FILL);
-                        p.setColor(dark ? 0xFF263F36 : 0xFFE5F2EB);
-                        canvas.drawCircle(point[0], point[1], 4, p);
-                        p.setStyle(Paint.Style.STROKE);
-                        p.setColor(cAccent);
-                        canvas.drawCircle(point[0], point[1], 4, p);
-                    }
-                }
-                canvas.restore();
-            }
-        };
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dark ? 0xFF263F36 : 0xFFE5F2EB);
-        bg.setCornerRadius(dp(14));
-        icon.setBackground(bg);
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return icon;
     }
 
     private View withChevron(View value) {
@@ -1587,7 +1841,7 @@ public class SettingsActivity extends Activity {
         });
     }
 
-    /** OS7 开关：细轨道 + 白色圆钮（开：强调色描边环 / 关：灰色描边环），带过渡动画。 */
+    /** iOS 比例开关：绿色启用态与白色圆钮，保留现有读写和过渡。 */
     private final class Switch extends View {
         boolean checked;
         float pos;
@@ -1621,7 +1875,7 @@ public class SettingsActivity extends Activity {
 
         @Override
         protected void onMeasure(int w, int h) {
-            setMeasuredDimension(dp(46), dp(30));
+            setMeasuredDimension(dp(51), dp(31));
         }
 
         @Override
@@ -1632,24 +1886,17 @@ public class SettingsActivity extends Activity {
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
-            float knob = dp(24), th = dp(16), pad = dp(2);
-            float cy = h / 2f;
-            // 轨道
-            r.set(pad + dp(2), cy - th / 2f, w - pad - dp(2), cy + th / 2f);
+            float cy = h / 2f, pad = dp(2);
+            r.set(0, 0, w, h);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(blend(cTrackOff, withAlpha(cAccent, 0x4D), pos));
-            c.drawRoundRect(r, th / 2f, th / 2f, p);
-            // 圆钮
-            float x = pad + knob / 2f + (w - pad * 2 - knob) * pos;
-            p.setColor(0xFFFFFFFF);
-            p.setShadowLayer(dp(2f), 0, dp(0.5f), 0x33000000);
-            c.drawCircle(x, cy, knob / 2f, p);
+            p.setColor(blend(cTrackOff, dark ? 0xFF30D158 : 0xFF34C759, pos));
+            c.drawRoundRect(r, h / 2f, h / 2f, p);
+            float radius = h / 2f - pad;
+            float x = pad + radius + (w - 2 * (pad + radius)) * pos;
+            p.setColor(dark ? 0xFFF2F5FC : Color.WHITE);
+            p.setShadowLayer(dp(1.5f), 0, dp(1), 0x22000000);
+            c.drawCircle(x, cy, radius, p);
             p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE);
-            float ring = dp(2.5f);
-            p.setStrokeWidth(ring);
-            p.setColor(blend(cRingOff, cAccent, pos));
-            c.drawCircle(x, cy, knob / 2f - ring / 2f, p);
         }
     }
 
@@ -1673,16 +1920,16 @@ public class SettingsActivity extends Activity {
             this.pos = sel;
             slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16, getResources().getDisplayMetrics()));
+            p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14, getResources().getDisplayMetrics()));
         }
 
         @Override
         protected void onMeasure(int w, int h) {
-            setMeasuredDimension(MeasureSpec.getSize(w), dp(52));
+            setMeasuredDimension(MeasureSpec.getSize(w), dp(36));
         }
 
         private float inset() {
-            return dp(5);
+            return dp(3);
         }
 
         private float segW() {
@@ -1711,17 +1958,17 @@ public class SettingsActivity extends Activity {
             float w = getWidth(), h = getHeight(), in = inset(), sw = segW();
             p.setStyle(Paint.Style.FILL);
             r.set(0, 0, w, h);
-            p.setColor(cTrackOff);
-            c.drawRoundRect(r, dp(18), dp(18), p);
+            p.setColor(dark ? 0xFF2C2C2E : 0xFFE9E9EF);
+            c.drawRoundRect(r, dp(9), dp(9), p);
             float l = in + sw * pos;
             r.set(l, in, l + sw, h - in);
-            p.setColor(cAccent);
-            c.drawRoundRect(r, dp(14), dp(14), p);
+            p.setColor(dark ? 0xFF636366 : Color.WHITE);
+            c.drawRoundRect(r, dp(7), dp(7), p);
             Paint.FontMetrics fm = p.getFontMetrics();
             float base = h / 2f - (fm.ascent + fm.descent) / 2f;
             for (int i = 0; i < labels.length; i++) {
                 float t = Math.max(0f, 1f - Math.abs(pos - i));
-                p.setColor(blend(cTitle, dark ? cBg : Color.WHITE, t));
+                p.setColor(cTitle);
                 p.setFakeBoldText(t > 0.5f);
                 c.drawText(labels[i], in + sw * (i + 0.5f), base, p);
             }
@@ -1893,10 +2140,11 @@ public class SettingsActivity extends Activity {
 
     // ---------------- 关于 / 检查更新 ----------------
     static final String REPO = "xiao-yu-yi/LiqiuYu";
-    static final String COOLAPK_UID = "912067";
+    private static final String ORIGINAL_COOLAPK_UID = "912067";
+    private static final String AUTHOR_COOLAPK_UID = "25724006";
     /** 国内加速镜像，按顺序竞速，最后直连 GitHub。 */
     private static final String[] MIRRORS = {"https://gh-proxy.org/", "https://v4.gh-proxy.org/", "https://cdn.gh-proxy.org/", ""};
-    private static final String ACTION_INSTALL = "io.luze0y.islandglass.INSTALL_STATUS";
+    private static final String ACTION_INSTALL = "io.liuqiuyu.app.INSTALL_STATUS";
     private volatile boolean checking;
     private TextView updVer; // 当前页面上「检查更新」右侧的版本号（重建页面后会换成新的 View）
     /** 模块界面本地设置（不需要 LSPosed 服务）：自动检查更新开关与上次自动检查时间。 */
@@ -1904,13 +2152,9 @@ public class SettingsActivity extends Activity {
     private static final long AUTO_INTERVAL = 6 * 3600_000L;
     private android.content.BroadcastReceiver installRx;
 
-    private void buildAbout() {
-        heading("关于", true);
+    private void buildUpdateSettings() {
+        heading("模块更新", true);
         Card c = card();
-        TextView author = valueText();
-        author.setText("小忧鱼");
-        c.row("作者", null, withChevron(author), v -> openBrowser("https://github.com/" + REPO));
-        c.link("GitHub 仓库", "github.com/" + REPO, () -> openBrowser("https://github.com/" + REPO));
         TextView ver = valueText();
         ver.setText(checking ? "检查中…" : curVersion());
         updVer = ver;
@@ -1925,7 +2169,7 @@ public class SettingsActivity extends Activity {
 
     /** 进入模块主页时自动检查一次更新：距上次自动检查不足 6 小时则跳过；静默进行，只在有新版本时弹窗。 */
     private void maybeAutoCheck() {
-        if (island || sysglass || nc || copyPage()) return;
+        if (island || sysglass || nc || aboutPage()) return;
         android.content.SharedPreferences sp = ui();
         if (!sp.getBoolean(K_AUTO, true)) return;
         long now = System.currentTimeMillis(), last = sp.getLong(K_LAST, 0);
@@ -2030,6 +2274,7 @@ public class SettingsActivity extends Activity {
             if (d.cancelable) d.cancel();
             return;
         }
+        if (aboutPage() || currentPage().equals("theme")) { navigate("settings"); return; }
         if (!currentPage().isEmpty()) { navigate(""); return; }
         super.onBackPressed();
     }
@@ -2334,16 +2579,18 @@ public class SettingsActivity extends Activity {
         }
 
         private void applyGlass() {
-            Object ok = viewCall(this, "setMaterial", dark ? 411 : 409, 2);
-            if (Boolean.TRUE.equals(ok)) {
-                float r = dp(DLG_RADIUS);
-                viewCall(this, "setMaterialCornerRadius", r, r, r, r);
-                viewCall(this, "setMaterialAlpha", 1f);
-                viewCall(this, "setMaterialFPS", 60, true);
-                viewCall(this, "setGlassEffectInnerStrokeLight", -1, dark ? 0.24f : 0.3f, 0.9f, -2f, 1f, 3, 0.64f);
-            }
+            boolean ok = applyRoundedGlass(this, dp(DLG_RADIUS));
             Log.i(TAG, "dialog glass material " + ok + " (" + (dark ? 411 : 409) + ", ct 2), backdrop blur " + DLG_BLUR_DP + "dp");
         }
+    }
+
+    private boolean applyRoundedGlass(View view, float r) {
+        if (!Boolean.TRUE.equals(viewCall(view, "setMaterial", dark ? 411 : 409, 2))) return false;
+        viewCall(view, "setMaterialCornerRadius", r, r, r, r);
+        viewCall(view, "setMaterialAlpha", 1f);
+        viewCall(view, "setMaterialFPS", 60, true);
+        viewCall(view, "setGlassEffectInnerStrokeLight", -1, dark ? 0.24f : 0.3f, 0.9f, -2f, 1f, 3, 0.64f);
+        return true;
     }
 
     /** 按名称和参数个数反射调用 View 的方法，数字参数按目标类型转换；找不到或失败时返回 null。 */
@@ -2412,13 +2659,13 @@ public class SettingsActivity extends Activity {
     }
 
     /** 优先用酷安 App 打开主页，没装酷安时用浏览器。 */
-    private void openCoolapk() {
-        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("coolmarket://u/" + COOLAPK_UID))
+    private void openCoolapk(String uid) {
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("coolmarket://u/" + uid))
                 .setPackage("com.coolapk.market");
         try {
             startActivity(i);
         } catch (Throwable t) {
-            openBrowser("https://www.coolapk.com/u/" + COOLAPK_UID);
+            openBrowser("https://www.coolapk.com/u/" + uid);
         }
     }
 
@@ -2487,9 +2734,10 @@ public class SettingsActivity extends Activity {
         c.setConnectTimeout(timeout);
         c.setReadTimeout(timeout);
         c.setRequestProperty("Accept", "application/vnd.github+json");
-        c.setRequestProperty("User-Agent", "Fuguang");
+        c.setRequestProperty("User-Agent", "LiuqiuYu");
         try {
             int code = c.getResponseCode();
+            if (code == 404) throw new java.io.FileNotFoundException("HTTP 404");
             if (code != 200) throw new java.io.IOException("HTTP " + code);
             try (java.io.InputStream in = c.getInputStream()) {
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -2510,7 +2758,17 @@ public class SettingsActivity extends Activity {
         java.util.concurrent.ExecutorCompletionService<Object[]> cs = new java.util.concurrent.ExecutorCompletionService<>(ex);
         for (String b : MIRRORS) {
             cs.submit(() -> {
-                org.json.JSONObject o = new org.json.JSONObject(httpGet(b + api, 8000));
+                String json;
+                try {
+                    json = httpGet(b + api, 8000);
+                } catch (java.io.FileNotFoundException missing) {
+                    if (!b.isEmpty()) throw missing;
+                    // GitHub also returns 404 for an inaccessible repository.
+                    org.json.JSONObject repo = new org.json.JSONObject(httpGet("https://api.github.com/repos/" + REPO, 8000));
+                    if (!REPO.equalsIgnoreCase(repo.optString("full_name"))) throw missing;
+                    return new Object[]{b, null};
+                }
+                org.json.JSONObject o = new org.json.JSONObject(json);
                 if (!o.has("tag_name")) throw new java.io.IOException("返回内容无效");
                 return new Object[]{b, o};
             });
@@ -2558,6 +2816,8 @@ public class SettingsActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (res == null) {
                     if (!silent) toast("检查更新失败：" + e);
+                } else if (res[0] == null) {
+                    if (!silent) toast("暂无已发布的正式版本");
                 } else {
                     @SuppressWarnings("unchecked")
                     java.util.List<String> order = (java.util.List<String>) res[1];
@@ -2641,7 +2901,7 @@ public class SettingsActivity extends Activity {
         c.setInstanceFollowRedirects(true);
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);
-        c.setRequestProperty("User-Agent", "Fuguang");
+        c.setRequestProperty("User-Agent", "LiuqiuYu");
         try {
             int code = c.getResponseCode();
             if (code != 200) throw new java.io.IOException("HTTP " + code);

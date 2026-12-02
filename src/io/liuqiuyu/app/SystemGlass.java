@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -34,7 +34,8 @@ import io.github.libxposed.api.XposedModule;
  * 4. 实时生效：记录每个材质最近一次 setMaterialForce / setMaterialCustomized 的原始参数，
  *    配置变更后在 View 线程重放一遍，已显示的界面立即套用新倍数，无需重启 SystemUI。
  * 5. 默认覆盖通知栏 / 控制中心 / 锁屏 / 音量面板及其他系统弹窗；可通过 sysglass_excl_other 排除其他弹窗。
- * 6. 未挂到窗口的材质先按普通窗口处理，挂载后再判定是否排除。
+ * 6. 未挂到窗口的材质先按普通窗口处理，挂载后重放以应用分类保护 / 排除。
+ * 7. 仅调节系统已有的液态玻璃 / 样式 0，普通实色背景不会自动转换为玻璃。
  *
  * 键（远程偏好 / persist.land.*），倍数 1 = 系统原值：
  *   sysglass             1 开 / 0 关（关闭即完全不干预）
@@ -47,7 +48,7 @@ import io.github.libxposed.api.XposedModule;
  *   sysglass_bg_blur     下拉通知 / 控制中心背后的全屏背景模糊（VivoDynamicBlurBg.setBlurRadius，0~1 比例，结果上限 1）
  */
 final class SystemGlass {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final int GLASS_MIN = 401, GLASS_MAX = 434;
     private static final int MAX_POS = 8;
     // 与 factor() 下标一一对应
@@ -102,17 +103,23 @@ final class SystemGlass {
     private final Map<Object, Integer> cats = new WeakHashMap<>(); // 已挂到窗口的材质 -> 分类
     private final Map<View, Boolean> attachWatch = new WeakHashMap<>(); // 等待挂到窗口后再判定的 View
     private final java.util.Set<String> loggedExcl = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
-    private volatile boolean exclOther = true;
+    private volatile boolean exclOther = false;
     private final Map<Object, GeoState> geoStates = new WeakHashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable replayAll = this::replayAll;
 
     // 下拉面板背景模糊：VivoDynamicBlurBg 实例 -> 最近一次系统传入的原始值
+    private volatile boolean panelOptics;
     private volatile float bgBlur = 1;
     // 背景模糊倍数下限：传给 VivoDynamicBlurBg.setBlurRadius 的值变成 0 会导致 SystemUI 崩溃
     private static final float BG_BLUR_MIN = 0.05f;
-    private final Map<Object, Float> bgLast = new WeakHashMap<>();
-    private volatile Method mBgSet;
+    private static final class Backdrop {
+        final Method update, radius;
+        float lastAlpha = Float.NaN, lastRadius = Float.NaN;
+        boolean transparent;
+        Backdrop(Method update, Method radius) { this.update = update; this.radius = radius; }
+    }
+    private final Map<Object, Backdrop> bgLast = new WeakHashMap<>();
 
     SystemGlass(XposedModule module) {
         this.module = module;
@@ -124,7 +131,9 @@ final class SystemGlass {
         return process.startsWith("com.android.systemui") || process.startsWith("com.vivo.systemuiplugin");
     }
 
-    void install() throws Throwable {
+    void install() throws Throwable { install(false); }
+
+    void install(boolean sidebarOnly) throws Throwable {
         load();
         Conf.subscribe(k -> {
             if (k != null && k.startsWith("sysglass")) {
@@ -161,7 +170,7 @@ final class SystemGlass {
         module.hook(resolve).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object g = chain.getArg(0);
             Object s = chain.getArg(1);
-            if (IN_PARAMS.get() || SKIP.get() || NATIVE_GEOMETRY.get() || g == null || !(s instanceof Integer)) return chain.proceed();
+            if ((sidebarOnly && !SidebarGlass.applying()) || IN_PARAMS.get() || SKIP.get() || g == null || !(s instanceof Integer)) return chain.proceed();
             int style = (Integer) s;
             if (style < GLASS_MIN || style > GLASS_MAX) return chain.proceed();
             Object r = chain.proceed();
@@ -174,6 +183,7 @@ final class SystemGlass {
             return r;
         });
 
+        if (sidebarOnly) return; // UpSlide: only resolve geometry for the explicitly marked sidebar surface.
         if (params != null) {
             module.hook(params).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                 boolean prev = IN_PARAMS.get();
@@ -196,42 +206,82 @@ final class SystemGlass {
         Log.i(TAG, "system glass hooks installed (customized x" + n + ", live reapply)");
     }
 
-    /** SystemUI 主进程 ClassLoader 就绪后安装：下拉面板背景模糊倍数。 */
-    void installSysui(ClassLoader cl) throws Throwable {
-        Class<?> c = cl.loadClass("com.vivo.systemui.statusbar.panel.background.VivoDynamicBlurBg");
-        Method m = c.getDeclaredMethod("setBlurRadius", float.class);
-        m.setAccessible(true);
-        module.hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Object a = chain.getArg(0);
-            if (!(a instanceof Float)) return chain.proceed();
-            float raw = (Float) a;
-            synchronized (bgLast) {
-                bgLast.put(chain.getThisObject(), raw);
-            }
-            float k = on ? bgBlur : 1f;
-            if (k == 1f || raw <= 0f) return chain.proceed();
-            return chain.proceed(new Object[]{Math.min(1f, Math.max(raw * BG_BLUR_MIN, raw * k))});
-        });
-        mBgSet = m;
-        Log.i(TAG, "system glass bg blur hook installed");
-    }
+    private final ThreadLocal<View> updatingBackdrop = new ThreadLocal<>();
+    private final java.util.Set<Class<?>> backdropOwners = new java.util.HashSet<>();
+    private boolean scaleHooked;
 
-    private void replayBg() {
-        Method m = mBgSet;
-        if (m == null) return;
-        List<Object> objs = new ArrayList<>();
-        List<Float> vals = new ArrayList<>();
-        synchronized (bgLast) {
-            for (Map.Entry<Object, Float> e : bgLast.entrySet()) {
-                objs.add(e.getKey());
-                vals.add(e.getValue());
+    synchronized void installBackdropScale(ClassLoader cl) {
+        for (String prefix : new String[]{"com.vivo.systemui", "com.vivo.systemuiplugin.systemui"}) {
+            String name = prefix + ".statusbar.panel.background.VivoDynamicBlurBg";
+            try {
+                Class<?> owner = cl.loadClass(name);
+                if (backdropOwners.contains(owner)) continue;
+                Field container = findField(owner, "mContainer");
+                if (container == null) continue;
+                Method update = owner.getDeclaredMethod("updateBgViewAlpha", float.class);
+                Method radius = owner.getDeclaredMethod("setBlurRadius", float.class);
+                update.setAccessible(true);
+                radius.setAccessible(true);
+                if (!scaleHooked) {
+                    Method scale = View.class.getDeclaredMethod("setMaterialScale", float.class);
+                    module.hook(scale).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                        if (!on || updatingBackdrop.get() != chain.getThisObject()) return chain.proceed();
+                        float value = (Float) chain.getArg(0);
+                        return value > 0f && value != 1f && Float.isFinite(value)
+                                ? chain.proceed(new Object[]{1f}) : chain.proceed();
+                    });
+                    scaleHooked = true;
+                }
+                module.hook(radius).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    float raw = (Float) chain.getArg(0);
+                    synchronized (bgLast) {
+                        bgLast.computeIfAbsent(chain.getThisObject(), k -> new Backdrop(update, radius)).lastRadius = raw;
+                    }
+                    float k = on ? bgBlur : 1f;
+                    if (k == 1f || k == 0f || raw <= 0f) return chain.proceed();
+                    return chain.proceed(new Object[]{Math.min(1f, raw * Math.max(BG_BLUR_MIN, k))});
+                });
+                module.hook(update).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    boolean transparent = on && bgBlur == 0f;
+                    synchronized (bgLast) {
+                        Backdrop bg = bgLast.computeIfAbsent(chain.getThisObject(), k -> new Backdrop(update, radius));
+                        bg.lastAlpha = (Float) chain.getArg(0);
+                        bg.transparent = transparent;
+                    }
+                    View outer = updatingBackdrop.get();
+                    Object host = container.get(chain.getThisObject());
+                    updatingBackdrop.set(host instanceof View ? (View) host : null);
+                    try {
+                        return transparent ? chain.proceed(new Object[]{0f}) : chain.proceed();
+                    } finally {
+                        if (outer == null) updatingBackdrop.remove(); else updatingBackdrop.set(outer);
+                    }
+                });
+                backdropOwners.add(owner);
+                Log.i(TAG, "shade backdrop scale installed: " + name);
+            } catch (ClassNotFoundException ignored) {
+                // The two hosts can use different class loaders.
+            } catch (Throwable t) {
+                Log.w(TAG, "shade backdrop scale unavailable: " + name, t);
             }
         }
-        for (int i = 0; i < objs.size(); i++) {
-            try {
-                m.invoke(objs.get(i), vals.get(i)); // 经过上面的 Hook，按新倍数重新设置
-            } catch (Throwable t) {
-                Log.w(TAG, "system glass bg blur reapply failed", t);
+    }
+
+private void replayBg() {
+        synchronized (bgLast) {
+            for (Object owner : new ArrayList<>(bgLast.keySet())) {
+                Backdrop bg = bgLast.get(owner);
+                if (owner == null || bg == null) continue;
+                try {
+                    boolean transparent = on && bgBlur == 0f;
+                    if (transparent != bg.transparent && Float.isFinite(bg.lastAlpha)) {
+                        bg.update.invoke(owner, bg.lastAlpha);
+                    } else if (!transparent && Float.isFinite(bg.lastRadius)) {
+                        bg.radius.invoke(owner, bg.lastRadius);
+                    }
+                } catch (ReflectiveOperationException e) {
+                    Log.w(TAG, "shade backdrop reapply failed", e);
+                }
             }
         }
     }
@@ -260,17 +310,17 @@ final class SystemGlass {
                     boolean glass = style >= GLASS_MIN && style <= GLASS_MAX;
                     if (!glass && style != 0) return chain.proceed();
                     recordCustom(self, pos, mx, chain.getArgs().toArray());
-                    if (cat == CAT_NORMAL) return nativeGeometry(chain);
                     if (skip(cat)) return skipping(chain);
                     if (!on) return chain.proceed();
                     float kt = glass ? tint : zTint, kb = glass ? blur : zBlur;
-                    if (kt == 1f && kb == 1f && sat == 1f && alpha == 1f) return chain.proceed();
+                    if (kt == 1f && kb == 1f && sat == 1f && alpha == 1f)
+                        return cat == CAT_NORMAL ? nativeGeometry(chain) : chain.proceed();
                     Object[] a = chain.getArgs().toArray();
                     a[0] = (Float) a[0] * kb;
                     a[1] = (Float) a[1] * sat;
                     for (int i : ops) a[i] = Math.min(1f, (Float) a[i] * kt);
                     a[fin] = Math.min(1f, (Float) a[fin] * alpha);
-                    return chain.proceed(a);
+                    return cat == CAT_NORMAL ? nativeGeometry(chain, a) : chain.proceed(a);
                 } finally {
                     C_DEPTH.set(depth);
                 }
@@ -286,7 +336,7 @@ final class SystemGlass {
         force.setAccessible(true);
         mForce = force;
         module.hook(force).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            if (NcTextGlass.applyingBlur() != null) return chain.proceed();
+            if (NcTextGlass.applyingBlur() != null || SystemGlassSurfaces.applyingPanel()) return chain.proceed();
             Object[] args = chain.getArgs().toArray();
             Object me = chain.getThisObject();
             int cat = category(me);
@@ -318,6 +368,7 @@ final class SystemGlass {
         }
         try {
             Object vv = fView == null ? null : fView.get(impl);
+            if (vv instanceof ControlGlass.Surface) return CAT_VOLUME;
             if (!(vv instanceof View)) return CAT_NORMAL;
             View v = (View) vv;
             if (!v.isAttachedToWindow()) {
@@ -331,11 +382,6 @@ final class SystemGlass {
                     : w.type == TYPE_NOTIFICATION_SHADE || w.type == TYPE_STATUS_BAR ? CAT_NORMAL : CAT_OTHER;
             synchronized (cats) {
                 cats.put(impl, cat);
-            }
-            if (cat == CAT_VOLUME) {
-                synchronized (recs) {
-                    recs.remove(impl);
-                }
             }
             if (cat != CAT_NORMAL) {
                 String title = String.valueOf(w.getTitle()).replaceAll(" of Task=\\d+", "");
@@ -361,9 +407,12 @@ final class SystemGlass {
                 }
                 Rec snap;
                 synchronized (recs) {
-                    snap = copy(recs.get(impl)); // 先取快照：判定为音量面板时会清掉记录
+                    snap = copy(recs.get(impl));
                 }
-                if (snap != null && skip(category(impl))) x.post(() -> replay(impl, x, snap));
+                int cat = category(impl);
+                // 挂载前无法识别窗口；挂载后套用通知面板保护或音量面板参数。
+                if (snap != null && (cat == CAT_NORMAL || cat == CAT_VOLUME || skip(cat)))
+                    x.post(() -> replay(impl, x, snap));
             }
 
             @Override
@@ -388,10 +437,15 @@ final class SystemGlass {
     }
 
     private Object nativeGeometry(io.github.libxposed.api.XposedInterface.Chain chain) throws Throwable {
+        return nativeGeometry(chain, null);
+    }
+
+    /** 通知 / 控制中心仅保留原生折射与高光几何，仍允许模糊、染色和透明度调节。 */
+    private Object nativeGeometry(io.github.libxposed.api.XposedInterface.Chain chain, Object[] args) throws Throwable {
         boolean previous = NATIVE_GEOMETRY.get();
         NATIVE_GEOMETRY.set(true);
         try {
-            return chain.proceed();
+            return args == null ? chain.proceed() : chain.proceed(args);
         } finally {
             NATIVE_GEOMETRY.set(previous);
         }
@@ -447,7 +501,7 @@ final class SystemGlass {
     }
 
     private float factor(int i) {
-        if (!on) return 1f;
+        if (!on || (!panelOptics && NATIVE_GEOMETRY.get() && i >= 6)) return 1f;
         switch (i) {
             case 0: return blur;
             case 1: return sat;
@@ -566,11 +620,13 @@ final class SystemGlass {
         lightW = num("sysglass_light_w", 1.1f, 3f);
         zTint = num("sysglass_zero_tint", 1.1f, 3f);
         zBlur = num("sysglass_zero_blur", 1.25f, 3f);
-        // 背景模糊下限用于避免系统把模糊半径置零后触发崩溃。
-        bgBlur = Math.max(BG_BLUR_MIN, num("sysglass_bg_blur", 1.5f, 5f));
+        // 零档由背景透明度处理，只有正倍数才缩放底层半径。
+        bgBlur = num("sysglass_bg_blur", 1.5f, 5f);
+        panelOptics = "1".equals(Conf.get("sysglass_panel_optics", "0"));
+        if (panelOptics) { zTint = tint; zBlur = blur; }
     }
 
-    private static float num(String key, float fallback, float max) {
+    static float num(String key, float fallback, float max) {
         try {
             float v = Float.parseFloat(Conf.get("persist.land." + key, Float.toString(fallback)).trim());
             return Float.isNaN(v) ? fallback : Math.max(0f, Math.min(max, v));

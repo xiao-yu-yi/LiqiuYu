@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,6 +41,8 @@ final class Pack {
                     {"sysglass_sat", "1.15"}, {"sysglass_alpha", "0.92"}, {"sysglass_zero_tint", "1.1"},
                     {"sysglass_zero_blur", "1.25"}, {"sysglass_bg_blur", "1.5"}, {"sysglass_refr", "1.35"},
                     {"sysglass_refr_r", "1.2"}, {"sysglass_light", "1.5"}, {"sysglass_light_w", "1.1"},
+                    {"sysglass_volume_fallback", "0"}, {"sysglass_panel_optics", "0"}, {"sysglass_control_fill", "0.25"},
+                    {"sysglass_folder_blur", "0.075"}, {"sysglass_folder_refr", "160"},
             },
             {
                     {"nc_bigclock", "1"}, {"nc_clock_scale", "2"}, {"nc_clock_offset", "42"},
@@ -63,6 +65,25 @@ final class Pack {
     static {
         for (int i = 0; i < KEYS.length; i++) for (String[] kd : KEYS[i]) SEC.put(kd[0], SECTIONS[i]);
     }
+
+    // Only appearance values belong to a style; layout, scope and diagnostics stay untouched.
+    static final String[] STYLES = {"清透折射", "音量玻璃"};
+    static final String[][] STYLE_VALUES = {
+            {"sysglass_tint", "0.30", "1.15"}, {"sysglass_blur", "0.20", "1.35"},
+            {"sysglass_sat", "1.10", "1.15"}, {"sysglass_alpha", "0.95", "0.92"},
+            {"sysglass_bg_blur", "0.05", "1.50"}, {"sysglass_refr", "2.25", "1.35"},
+            {"sysglass_refr_r", "1.65", "1.20"}, {"sysglass_light", "1.80", "1.50"},
+            {"sysglass_light_w", "0.75", "1.10"}, {"sysglass_control_fill", "0.10", "0.25"},
+            {"sysglass_folder_blur", "0.010", "0.075"}, {"sysglass_folder_refr", "270", "160"},
+            {"sysglass_volume_fallback", "1", "1"}, {"sysglass_panel_optics", "1", "1"},
+            {"island_glass", "strong", "strong"}, {"island_glass_blur", "0.010", "0.075"},
+            {"island_glass_refr", "270", "160"}, {"island_glass_refr_r", "53", "38"},
+            {"nc_text_glass", "1", "1"}, {"nc_text_glass_tint", "0.35", "1.15"},
+            {"nc_text_glass_blur", "0.25", "1.35"}, {"nc_text_glass_sat", "1.10", "1.15"},
+            {"nc_text_glass_alpha", "0.95", "0.92"}, {"nc_text_glass_refr", "2.25", "1.35"},
+            {"nc_text_glass_refr_r", "1.65", "1.20"}, {"nc_text_glass_light", "1.80", "1.50"},
+            {"nc_text_glass_light_w", "0.75", "1.10"}
+    };
 
     private Pack() {
     }

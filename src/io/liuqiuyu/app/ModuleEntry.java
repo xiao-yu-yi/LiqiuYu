@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -79,6 +79,7 @@ public class ModuleEntry extends XposedModule {
         processName = param.getProcessName();
         Log.e(TAG, "onModuleLoaded process=" + processName + " api=" + safeApi());
         Conf.init(this, processName); // 远程偏好：模块界面无 root 修改配置
+        if (WidgetGlass.LAUNCHER.equals(processName)) return;
         DEBUG = "1".equals(sysProp("persist.land.island_glass_debug", "0").trim());
         islandOn = readOn(); // 远程偏好就绪后重新读取
         Conf.subscribe(this::onConfChanged); // 配置实时生效
@@ -88,23 +89,40 @@ public class ModuleEntry extends XposedModule {
             } catch (Throwable t) {
                 error("system glass install failed", t);
             }
+            try {
+                new ControlGlass().install(this);
+            } catch (Throwable t) {
+                error("control glass unavailable", t);
+            }
         }
     }
 
     @Override
     public void onPackageReady(io.github.libxposed.api.XposedModuleInterface.PackageReadyParam param) {
         Log.e(TAG, "onPackageReady pkg=" + param.getPackageName() + " first=" + param.isFirstPackage());
+        if (WidgetGlass.LAUNCHER.equals(processName) && WidgetGlass.LAUNCHER.equals(param.getPackageName()) && param.isFirstPackage()) {
+            try { new WidgetGlass().install(this, param.getClassLoader()); }
+            catch (ReflectiveOperationException e) { error("widget glass unavailable", e); }
+            try { new FolderGlass().install(this, param.getClassLoader()); }
+            catch (ReflectiveOperationException e) { error("folder glass unavailable", e); }
+            return;
+        }
+        if (SidebarGlass.PKG.equals(processName) && SidebarGlass.PKG.equals(param.getPackageName()) && param.isFirstPackage()) {
+            try {
+                new SystemGlass(this).install(true);
+                new SidebarGlass().install(this);
+            } catch (Throwable t) { error("sidebar glass unavailable", t); }
+            return;
+        }
         if (PLUGIN_PKG.equals(param.getPackageName()) && param.isFirstPackage()) {
             onPluginLoader(param.getClassLoader()); // 插件独立进程：直接用应用 ClassLoader 安装原子岛 Hook
         }
         if (SYSUI.equals(param.getPackageName()) && SYSUI.equals(processName) && param.isFirstPackage()
                 && systemGlass != null) {
             systemUiLoader = param.getClassLoader();
-            try {
-                systemGlass.installSysui(param.getClassLoader()); // 下拉面板背景模糊
-            } catch (Throwable t) {
-                error("system glass bg blur install failed", t);
-            }
+            systemGlass.installBackdropScale(systemUiLoader);
+            try { new NotificationGlass().install(this, systemUiLoader); }
+            catch (ReflectiveOperationException e) { error("notification glass unavailable", e); }
             try {
                 new NcLand(this).install(param.getClassLoader()); // 横屏通知中心分栏
             } catch (Throwable t) {
@@ -126,13 +144,6 @@ public class ModuleEntry extends XposedModule {
                 new UpdaterHook(this).install(param.getClassLoader(), param.getApplicationInfo(), processName); // 系统升级：禁止检查更新
             } catch (Throwable t) {
                 error("updater hook install failed", t);
-            }
-        }
-        if (SettingsHook.PKG.equals(param.getPackageName()) && param.isFirstPackage()) {
-            try {
-                new SettingsHook(this).install(param.getClassLoader()); // 设置首页顶部浮光入口
-            } catch (Throwable t) {
-                error("settings entry install failed", t);
             }
         }
     }
@@ -270,6 +281,26 @@ public class ModuleEntry extends XposedModule {
 
     private synchronized void onPluginLoader(ClassLoader cl) {
         if (!hookedLoaders.add(cl)) return;
+        if (SystemGlass.wants(processName)) {
+            if (systemGlass != null) systemGlass.installBackdropScale(cl);
+            try {
+                SystemGlassSurfaces.installControlCenter(this, cl);
+            } catch (Throwable t) {
+                error("custom control center install failed", t);
+            }
+            try {
+                SystemGlassSurfaces.watchVolumeSettings();
+                SystemGlassSurfaces.installVolumePanel(this, cl);
+            } catch (Throwable t) {
+                error("expanded volume glass install failed", t);
+            }
+            try {
+                SystemGlassSurfaces.installVolume(this, cl);
+                SystemGlassSurfaces.installVolumeControls(this, cl);
+            } catch (Throwable t) {
+                error("volume glass fallback install failed", t);
+            }
+        }
         if (SYSUI.equals(processName)) {
             try {
                 new NcHeader(this, systemUiLoader).install(cl); // 通知中心时间 / 日期大号居中

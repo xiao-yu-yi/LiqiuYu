@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -25,7 +25,7 @@ import io.github.libxposed.api.XposedModule;
  * 后完全出现，下滑回顶部时同样逐渐消失；为 0 时按原版立即出现。
  */
 final class NcTopBlur {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String NSSL = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout";
 
     /** top_blur_view 下沿（窗口内布局坐标，不含动画位移）；≤ 0 = 未延长。 */

@@ -1,4 +1,4 @@
-package io.luze0y.islandglass;
+package io.liuqiuyu.app;
 
 import android.content.res.Configuration;
 import android.os.Handler;
@@ -15,7 +15,7 @@ import io.github.libxposed.api.XposedModule;
 
 /** 改通知列表的顶部留白，日期和时钟维持原来的测量高度和位置。 */
 final class NcSpacing {
-    private static final String TAG = "Fuguang";
+    private static final String TAG = "LiuqiuYu";
     private static final String SHADE = "com.android.systemui.shade.";
     private final XposedModule module;
     private final Handler main = new Handler(Looper.getMainLooper());
