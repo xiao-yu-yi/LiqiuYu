@@ -5,6 +5,7 @@ import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -22,12 +23,13 @@ import io.github.libxposed.api.XposedModule;
 /** Volume material on individual QS plates, below their icons and state indicators. */
 final class ControlGlass {
     private static final String QS = "com.vivo.systemuiplugin.systemui.qs.";
+    private static final String OS7 = QS + "tileimpl.os7.";
     private static final String CENTER = "com.vivo.systemuiplugin.systemui.vivoqscenter.";
     private static final String PANEL_TILE = "com.vivo.systemuiplugin.android.systemui.qs.paneltile.";
     private final IdentityHashMap<View, Plate> plates = new IdentityHashMap<>();
     private Method force, region, clear, insert, remove;
     private float fillRatio;
-    private boolean enabled;
+    private boolean enabled, clearPlates;
 
     static final class Surface extends View {
         Surface(Context ctx) { super(ctx); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
@@ -40,13 +42,16 @@ final class ControlGlass {
         insert = ViewGroup.class.getMethod("addTransientView", View.class, int.class);
         remove = ViewGroup.class.getMethod("removeTransientView", View.class);
         enabled = isEnabled();
+        clearPlates = SystemGlass.num("sysglass_alpha", .92f, 1f) == 0f;
         fillRatio = SystemGlass.num("sysglass_control_fill", .25f, 1f);
         Handler main = new Handler(Looper.getMainLooper());
         Conf.subscribe(key -> {
             if (key != null && key.startsWith("sysglass")) main.post(() -> {
                 boolean next = isEnabled();
                 float ratio = SystemGlass.num("sysglass_control_fill", .25f, 1f);
-                if (ratio != fillRatio) {
+                boolean transparent = SystemGlass.num("sysglass_alpha", .92f, 1f) == 0f;
+                if (ratio != fillRatio || transparent != clearPlates) {
+                    clearPlates = transparent;
                     fillRatio = ratio;
                     for (Plate plate : plates.values()) plate.host.invalidate();
                 }
@@ -70,8 +75,10 @@ final class ControlGlass {
     private void discover(View owner) {
         if (!owner.isAttachedToWindow()) return;
         boolean inPanel = false;
-        for (View p = owner; p.getParent() instanceof View v; p = v) {
+        for (View v = owner; v != null; v = v.getParent() instanceof View parent ? parent : null) {
             String n = v.getClass().getName();
+            // OriginOS draws the composite card on its own effect background.
+            if (usesNativeCardBackground(n)) return;
             if (n.equals(CENTER + "mvvm.VivoSuperQSContainer") || n.equals(CENTER + "QSCenterWindowView") || n.equals(QS + "VivoQSContainerImpl")) {
                 inPanel = true;
                 break;
@@ -108,6 +115,15 @@ final class ControlGlass {
         if (enabled) plate.listen(true);
     }
 
+    private static boolean usesNativeCardBackground(String className) {
+        return switch (className) {
+            case OS7 + "VivoSuperQSConnectGroupTileViewImpl",
+                 OS7 + "VivoSuperQSVolumeGroupTileViewImpl",
+                 OS7 + "VivoSuperQSFocusModeViewImpl" -> true;
+            default -> false;
+        };
+    }
+
     private static View getter(View v, String name) {
         try { return v.getClass().getMethod(name).invoke(v) instanceof View target ? target : null; }
         catch (ReflectiveOperationException ignored) { return null; }
@@ -122,6 +138,7 @@ final class ControlGlass {
         ViewGroup parent;
         Drawable fill;
         int alpha, style;
+        GradientDrawable rim;
         float radius, progressAlpha, lastRatio = -1;
         Plate(View host, View progress) {
             this.host = host; this.progress = progress; lens = new Surface(host.getContext());
@@ -150,15 +167,27 @@ final class ControlGlass {
                     }
                     lens.setAlpha(host.getAlpha()); lens.setVisibility(host.getVisibility());
                 }
-                int next = SystemGlassSurfaces.volumeStyle(host);
+                int next = clearPlates ? -1 : SystemGlassSurfaces.volumeStyle(host);
                 boolean changed = next != style;
-                if (changed && !Boolean.TRUE.equals(force.invoke(lens, next, 2))) { listen(false); return true; }
+                if (changed && clearPlates) {
+                    if (style > 0) clear.invoke(lens);
+                    rim = new GradientDrawable();
+                    rim.setColor(0);
+                    rim.setStroke(Math.max(1, Math.round(host.getResources().getDisplayMetrics().density * .5f)), 0x50ffffff);
+                    lens.setBackground(rim);
+                } else if (changed) {
+                    rim = null;
+                    lens.setBackground(null);
+                    if (!Boolean.TRUE.equals(force.invoke(lens, next, 2))) { listen(false); return true; }
+                }
                 if (changed || rect.right != w || rect.bottom != h || fill != host.getBackground()) {
                     outline.setEmpty();
                     if (host.getOutlineProvider() != null) host.getOutlineProvider().getOutline(host, outline);
                     radius = outline.getRadius();
                     if (radius <= 0f) radius = Math.min(w, h) / 2f;
-                    rect.set(0, 0, w, h); region.invoke(lens, rect, radius);
+                    rect.set(0, 0, w, h);
+                    if (rim != null) rim.setCornerRadius(radius);
+                    else region.invoke(lens, rect, radius);
                 }
                 if (style == 0 && progress != null) progressAlpha = progress.getAlpha();
                 if (progress != null && (style == 0 || lastRatio != fillRatio)) progress.setAlpha(progressAlpha * fillRatio);

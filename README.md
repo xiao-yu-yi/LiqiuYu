@@ -1,14 +1,15 @@
-# LiuqiuYu v2.2
+# LiuqiuYu v2.4.3
 
 LiuqiuYu 是面向 OriginOS 7 的 LSPosed 模块。
 
-[下载最新正式版](https://github.com/xiao-yu-yi/LiqiuYu/releases/latest) · [v2.2 更新内容](docs/releases/v2.2.md) · [GPL-3.0](LICENSE)
+[下载最新正式版](https://github.com/xiao-yu-yi/LiqiuYu/releases/latest) · [v2.4.3 更新内容](docs/releases/v2.4.3.md) · [GPL-3.0](LICENSE)
 
-## v2.2 更新
+## v2.4.3 更新（相对 v2.2）
 
-- 修复桌面文件夹展开时壁纸上出现大面积玻璃矩形的问题：展开面板恢复系统原生绘制，玻璃仅作用于收起时的文件夹图标底板。
-- 减少文件夹图标重复布局时的临时对象分配和圆角资源查找。
-- 文件夹模糊和折射参数、两套预设及独立开关保持不变。
+- 新增「无色水晶」预设：背景零模糊，边缘保留窄幅折射和高光。
+- 控制中心 WLAN、响铃／振动和勿扰卡片沿用系统底板，移除重复高光。
+- 修复大文件夹首次显示和滑杆、预设切换后材质不刷新的问题；修正旧透明预设只剩描边的问题。
+- 升级后请重新点选「无色水晶」，以迁移旧默认值。
 
 ## 安装
 

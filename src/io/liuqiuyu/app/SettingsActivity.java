@@ -734,9 +734,10 @@ public class SettingsActivity extends Activity {
     private void buildStylePacks() {
         heading("玻璃预设", true);
         Card styles = card();
+        String[] descriptions = {"清晰透底 · 边缘强折射", "侧边音量条材质", "零模糊 · 窄边折射"};
         for (int i = 0; i < Pack.STYLES.length; i++) {
             final int slot = i;
-            styles.link(Pack.STYLES[i], i == 0 ? "清晰透底 · 边缘强折射" : "侧边音量条材质", () -> selectStyle(slot));
+            styles.link(Pack.STYLES[i], descriptions[i], () -> selectStyle(slot));
         }
     }
 
@@ -752,10 +753,20 @@ public class SettingsActivity extends Activity {
                 cache.putString("style_" + last + "_" + key, values.get(key));
         }
         cache.apply();
-        for (String[] row : Pack.STYLE_VALUES)
-            values.put(row[0], ui().getString("style_" + slot + "_" + row[0], row[slot + 1]));
+        boolean upgradeCrystal = slot == 2 && !ui().getBoolean("crystal_edge_defaults", false);
+        boolean fromLiquid = ui().getBoolean("crystal_liquid_defaults", false);
+        boolean fromClear = ui().getBoolean("crystal_clear_defaults", false);
+        for (String[] row : Pack.STYLE_VALUES) {
+            String value = ui().getString("style_" + slot + "_" + row[0], row[slot + 1]);
+            values.put(row[0], upgradeCrystal ? Pack.upgradeCrystalEdge(row[0], value, row[slot + 1], fromLiquid, fromClear) : value);
+        }
         if (!Prop.writePack(values, java.util.Arrays.asList(Pack.SECTIONS))) { toast(WRITE_FAIL); return; }
-        ui().edit().putInt("glass_style_slot", slot).putString(K_PACK_NAME, Pack.STYLES[slot]).apply();
+        android.content.SharedPreferences.Editor selected = ui().edit();
+        if (upgradeCrystal) {
+            for (String[] row : Pack.STYLE_VALUES) selected.putString("style_2_" + row[0], values.get(row[0]));
+            selected.putBoolean("crystal_edge_defaults", true);
+        }
+        selected.putInt("glass_style_slot", slot).putString(K_PACK_NAME, Pack.STYLES[slot]).apply();
         toast("已使用「" + Pack.STYLES[slot] + "」");
         rebuild();
     }
@@ -809,7 +820,7 @@ public class SettingsActivity extends Activity {
         c.slider("边缘高光强度", "倍数", "persist.land.sysglass_light", "1.5", 0f, 3f, 0.05f, false, 2);
         c.slider("边缘高光宽度", "倍数", "persist.land.sysglass_light_w", "1.1", 0f, 3f, 0.05f, false, 2);
 
-        footer("两套预设可分别微调。系统玻璃使用倍数；原子岛和时钟文字在各自页面调整。");
+        footer("每套预设均可单独微调。系统玻璃使用倍数；原子岛和时钟文字在各自页面调整。");
     }
 
     /** 通知中心：顶部时间 / 日期的大小与位置，控制中心不受影响。 */

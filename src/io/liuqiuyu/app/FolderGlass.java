@@ -8,7 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
-import java.lang.reflect.Field;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.WeakHashMap;
@@ -18,10 +18,10 @@ import io.github.libxposed.api.XposedModule;
 final class FolderGlass {
     private static final String PKG = "com.bbk.launcher2.folder.";
     private final WeakHashMap<View, State> views = new WeakHashMap<>();
-    private final ThreadLocal<Boolean> applying = new ThreadLocal<>();
     private final Outline outline = new Outline();
     private int cornerResId = -1;
-    private Method iconRect, force, region, clear;
+    private final Rect iconBounds = new Rect();
+    private Method iconRect, force, region, clear, setBlur, setRefraction, folderOwner, nativeBackboard;
     private boolean enabled;
     private float blur, refr;
     private int revision;
@@ -30,7 +30,10 @@ final class FolderGlass {
         final RectF rect = new RectF();
         int style, revision, originalAlpha, tintAlpha;
         float radius;
+        boolean pending;
         Drawable background;
+        WeakReference<View> hiddenBoard;
+        float boardAlpha;
     }
 
     void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
@@ -40,25 +43,10 @@ final class FolderGlass {
         region = View.class.getMethod("setMaterialRegion", RectF.class, float.class);
         clear = View.class.getMethod("clearMaterial");
 
-        Class<?> material = Class.forName("android.view.blur.BlurMaterial");
-        Method resolve = null;
-        for (Method m : material.getDeclaredMethods()) {
-            if (m.getName().equals("resolveGlassEffectBlurGeometryByStyle") && m.getParameterCount() == 2) {
-                resolve = m;
-                break;
-            }
-        }
-        if (resolve == null) throw new NoSuchMethodException("resolveGlassEffectBlurGeometryByStyle");
-        Field b = resolve.getParameterTypes()[0].getField("mBlurRadius");
-        Field r = resolve.getParameterTypes()[0].getField("mRefractionIntensity");
-        module.hook(resolve).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Object result = chain.proceed();
-            if (Boolean.TRUE.equals(applying.get()) && chain.getArg(0) != null) {
-                b.setFloat(chain.getArg(0), blur);
-                r.setFloat(chain.getArg(0), refr);
-            }
-            return result;
-        });
+        setBlur = View.class.getMethod("setMaterialBlurRadius", float.class);
+        setRefraction = View.class.getMethod("setGlassEffectCustomized", float.class, float.class);
+        folderOwner = icon.getMethod("getOriginFolderIcon");
+        nativeBackboard = loader.loadClass(PKG + "OriginFolderIcon").getMethod("getNewBlurView");
 
         read();
         for (Method m : new Method[]{
@@ -69,8 +57,13 @@ final class FolderGlass {
             module.hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                 Object result = chain.proceed();
                 View v = (View) chain.getThisObject();
-                if (!views.containsKey(v)) views.put(v, new State());
-                if (enabled) refresh(v);
+                State state = views.get(v);
+                if (state == null) {
+                    state = new State();
+                    views.put(v, state);
+                    v.addOnAttachStateChangeListener(attachment);
+                }
+                if (enabled) schedule(v, state);
                 return result;
             });
         }
@@ -82,6 +75,26 @@ final class FolderGlass {
                     if (read()) for (View v : new ArrayList<>(views.keySet())) refresh(v);
                 });
             }
+        });
+    }
+
+    private final View.OnAttachStateChangeListener attachment = new View.OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View v) {
+            if (enabled) schedule(v, views.get(v));
+        }
+        @Override public void onViewDetachedFromWindow(View v) {
+            State state = views.get(v);
+            if (state != null) release(v, state);
+        }
+    };
+
+    // Background binding and layout can both fire during the same traversal.
+    private void schedule(View v, State state) {
+        if (state.pending || !v.isAttachedToWindow()) return;
+        state.pending = true;
+        v.post(() -> {
+            state.pending = false;
+            if (enabled && v.isAttachedToWindow()) refresh(v);
         });
     }
 
@@ -102,20 +115,47 @@ final class FolderGlass {
         s.background = null;
     }
 
+    private void release(View v, State s) {
+        if (s.style != 0) {
+            try { clear.invoke(v); }
+            catch (ReflectiveOperationException e) { Log.w("LiuqiuYu", "clear folder material", e); }
+            s.style = 0;
+        }
+        restoreTint(s);
+        replaceNativeBoard(s, null);
+    }
+
+    // Only suppress the separate blur view while our icon backboard owns the material.
+    private static void replaceNativeBoard(State s, View next) {
+        View old = s.hiddenBoard == null ? null : s.hiddenBoard.get();
+        if (old == next) return;
+        if (old != null && old.getTransitionAlpha() == 0f) old.setTransitionAlpha(s.boardAlpha);
+        s.hiddenBoard = next == null ? null : new WeakReference<>(next);
+        if (next != null) {
+            s.boardAlpha = next.getTransitionAlpha();
+            next.setTransitionAlpha(0f);
+        }
+    }
+
     private void refresh(View v) {
         State s = views.get(v);
         if (s == null) return;
         try {
-            Rect bounds = enabled ? (Rect) iconRect.invoke(v) : null;
-            if (bounds == null || bounds.isEmpty() || v.getWidth() == 0 || v.getHeight() == 0
-                    || bounds.left < 0 || bounds.top < 0 || bounds.right > v.getWidth() || bounds.bottom > v.getHeight()) {
-                if (s.style != 0) {
-                    clear.invoke(v);
-                    s.style = 0;
-                }
-                restoreTint(s);
+            int width = v.getWidth(), height = v.getHeight();
+            if (!enabled || !v.isAttachedToWindow() || width <= 0 || height <= 0) {
+                release(v, s);
                 return;
             }
+            Rect bounds = (Rect) iconRect.invoke(v);
+            if (bounds == null || bounds.isEmpty()) {
+                // The launcher sets the icon backboard as this view's background before setRoundRect.
+                if (v.getBackground() == null) { release(v, s); return; }
+                iconBounds.set(0, 0, width, height);
+            } else {
+                iconBounds.set(bounds);
+                if (!iconBounds.intersect(0, 0, width, height)) { release(v, s); return; }
+            }
+            bounds = iconBounds;
 
             float radius = 0;
             if (v.getOutlineProvider() != null) {
@@ -130,15 +170,18 @@ final class FolderGlass {
 
             int style = SystemGlassSurfaces.volumeStyle(v);
             boolean changed = style != s.style || revision != s.revision;
-            if (changed) {
-                applying.set(true);
-                try {
-                    if (!Boolean.TRUE.equals(force.invoke(v, style, 2))) return;
-                } finally {
-                    applying.remove();
-                }
+            if (s.style != style) {
+                if (!Boolean.TRUE.equals(force.invoke(v, style, 2))) { release(v, s); return; }
                 s.style = style;
             }
+            if (changed) {
+                setBlur.invoke(v, blur);
+                setRefraction.invoke(v, refr, 32f);
+                v.invalidate();
+            }
+            Object owner = folderOwner.invoke(v);
+            View board = nativeBackboard.getDeclaringClass().isInstance(owner) ? (View) nativeBackboard.invoke(owner) : null;
+            replaceNativeBoard(s, board);
             if (changed || s.rect.left != bounds.left || s.rect.top != bounds.top
                     || s.rect.right != bounds.right || s.rect.bottom != bounds.bottom || s.radius != radius) {
                 s.rect.set(bounds);
@@ -156,13 +199,7 @@ final class FolderGlass {
                 }
             }
         } catch (ReflectiveOperationException e) {
-            restoreTint(s);
-            if (s.style != 0) {
-                try {
-                    clear.invoke(v);
-                    s.style = 0;
-                } catch (ReflectiveOperationException ignored) { }
-            }
+            release(v, s);
             Log.w("LiuqiuYu", "folder material", e);
         }
     }
