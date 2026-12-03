@@ -783,7 +783,7 @@ public class SettingsActivity extends Activity {
 
         heading("桌面文件夹", true);
         c = card();
-        c.toggle("文件夹液态玻璃", "文件夹图标和展开面板 · 需要勾选系统桌面作用域", "persist.land.folder_glass", "0");
+        c.toggle("文件夹液态玻璃", "仅修改收起时的图标底板 · 需要勾选系统桌面作用域", "persist.land.folder_glass", "0");
         c.slider("文件夹模糊", "越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
         c.slider("文件夹折射强度", "圆角边缘的折射程度", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
 
