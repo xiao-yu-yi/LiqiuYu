@@ -111,6 +111,13 @@ final class Pack {
         return fromLiquid ? value : upgradeCrystal(key, value, currentDefault, fromClear);
     }
 
+    // Device switches are not shareable. Pack-scoped switches must use their active pk_ keys.
+    static void enableSceneSwitches(java.util.function.BiConsumer<String,String> put) {
+        for (String key : new String[]{"sysglass", "island_glass_on", "folder_glass", "widget_glass"}) put.accept(key, "1");
+        for (String key : new String[]{"sysglass_panel_optics", "sysglass_volume_fallback", "nc_text_glass"}) put.accept(PK + key, "1");
+        put.accept(PK + "sysglass_excl_other", "0");
+    }
+
     private Pack() {
     }
 

@@ -1,15 +1,14 @@
-# LiuqiuYu v2.4.3
+# LiuqiuYu v2.4.5
 
 LiuqiuYu 是面向 OriginOS 7 的 LSPosed 模块。
 
-[下载最新正式版](https://github.com/xiao-yu-yi/LiqiuYu/releases/latest) · [v2.4.3 更新内容](docs/releases/v2.4.3.md) · [GPL-3.0](LICENSE)
+[下载最新正式版](https://github.com/xiao-yu-yi/LiqiuYu/releases/latest) · [v2.4.5 更新内容](docs/releases/v2.4.5.md) · [GPL-3.0](LICENSE)
 
-## v2.4.3 更新（相对 v2.2）
+## v2.4.5 更新（相对 v2.4.3）
 
-- 新增「无色水晶」预设：背景零模糊，边缘保留窄幅折射和高光。
-- 控制中心 WLAN、响铃／振动和勿扰卡片沿用系统底板，移除重复高光。
-- 修复大文件夹首次显示和滑杆、预设切换后材质不刷新的问题；修正旧透明预设只剩描边的问题。
-- 升级后请重新点选「无色水晶」，以迁移旧默认值。
+- 三套玻璃预设均可选择「应用到全部支持场景」或「仅应用预设外观」。
+- 桌面小组件的底板模糊与折射现在跟随预设，和收起的文件夹共用桌面参数。
+- 原子岛不可见时停止亮度采样，绘制时不再反复读取设置；实际省电幅度尚未测量。
 
 ## 安装
 

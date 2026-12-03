@@ -737,11 +737,16 @@ public class SettingsActivity extends Activity {
         String[] descriptions = {"清晰透底 · 边缘强折射", "侧边音量条材质", "零模糊 · 窄边折射"};
         for (int i = 0; i < Pack.STYLES.length; i++) {
             final int slot = i;
-            styles.link(Pack.STYLES[i], descriptions[i], () -> selectStyle(slot));
+            styles.link(Pack.STYLES[i], descriptions[i], () -> new DialogBuilder()
+                    .setTitle(Pack.STYLES[slot])
+                    .setMessage("全部支持场景会开启系统玻璃、原子岛、面板与音量玻璃、通知时钟文字、桌面文件夹和小组件，并取消其他系统弹窗排除。需在 LSPosed 勾选系统界面、系统界面插件、侧边栏和系统桌面。")
+                    .setPositiveButton("应用到全部支持场景", (dialog, w) -> selectStyle(slot, true))
+                    .setNeutralButton("仅应用预设外观", (dialog, w) -> selectStyle(slot, false))
+                    .setNegativeButton("取消", null).show());
         }
     }
 
-    private void selectStyle(int slot) {
+    private void selectStyle(int slot, boolean allScenes) {
         if (!Prop.remote()) { toast(WRITE_FAIL); return; }
         java.util.Map<String,String> values = currentValues();
         int last = ui().getInt("glass_style_slot", -1);
@@ -760,14 +765,14 @@ public class SettingsActivity extends Activity {
             String value = ui().getString("style_" + slot + "_" + row[0], row[slot + 1]);
             values.put(row[0], upgradeCrystal ? Pack.upgradeCrystalEdge(row[0], value, row[slot + 1], fromLiquid, fromClear) : value);
         }
-        if (!Prop.writePack(values, java.util.Arrays.asList(Pack.SECTIONS))) { toast(WRITE_FAIL); return; }
+        if (!Prop.writePack(values, java.util.Arrays.asList(Pack.SECTIONS), allScenes)) { toast(WRITE_FAIL); return; }
         android.content.SharedPreferences.Editor selected = ui().edit();
         if (upgradeCrystal) {
             for (String[] row : Pack.STYLE_VALUES) selected.putString("style_2_" + row[0], values.get(row[0]));
             selected.putBoolean("crystal_edge_defaults", true);
         }
         selected.putInt("glass_style_slot", slot).putString(K_PACK_NAME, Pack.STYLES[slot]).apply();
-        toast("已使用「" + Pack.STYLES[slot] + "」");
+        toast("已使用「" + Pack.STYLES[slot] + "」" + (allScenes ? "，已开启全部支持场景" : ""));
         rebuild();
     }
 
@@ -790,13 +795,13 @@ public class SettingsActivity extends Activity {
 
         heading("桌面小组件", true);
         c = card();
-        c.toggle("小组件液态玻璃", "需要在 LSPosed 作用域中勾选系统桌面", "persist.land.widget_glass", "0");
+        c.toggle("小组件液态玻璃", "支持的底板使用下方桌面模糊与折射 · 需要勾选系统桌面作用域", "persist.land.widget_glass", "0");
 
         heading("桌面文件夹", true);
         c = card();
         c.toggle("文件夹液态玻璃", "仅修改收起时的图标底板 · 需要勾选系统桌面作用域", "persist.land.folder_glass", "0");
-        c.slider("文件夹模糊", "越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
-        c.slider("文件夹折射强度", "圆角边缘的折射程度", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
+        c.slider("桌面底板模糊", "文件夹和已支持的小组件共用，越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
+        c.slider("桌面底板折射强度", "文件夹和已支持的小组件共用", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
 
         heading("材质与通透", true);
         c = card();
@@ -3086,6 +3091,10 @@ public class SettingsActivity extends Activity {
 
         /** 替换参数包：清掉旧的 pk_*，写入新值，并打开 enable 里各分组的使用开关。 */
         static boolean writePack(java.util.Map<String, String> vals, java.util.List<String> enable) {
+            return writePack(vals, enable, false);
+        }
+
+        static boolean writePack(java.util.Map<String, String> vals, java.util.List<String> enable, boolean allScenes) {
             return edit(e -> {
                 for (String[][] sec : Pack.KEYS) for (String[] kd : sec) e.remove(Pack.PK + kd[0]);
                 for (java.util.Map.Entry<String, String> x : vals.entrySet()) {
@@ -3093,6 +3102,7 @@ public class SettingsActivity extends Activity {
                         e.putString(Pack.PK + x.getKey(), x.getValue());
                 }
                 for (String s : enable) e.putString("copy_" + s, "1");
+                if (allScenes) Pack.enableSceneSwitches((key, value) -> e.putString(key, value));
             });
         }
 

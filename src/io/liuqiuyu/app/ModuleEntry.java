@@ -82,6 +82,7 @@ public class ModuleEntry extends XposedModule {
         if (WidgetGlass.LAUNCHER.equals(processName)) return;
         DEBUG = "1".equals(sysProp("persist.land.island_glass_debug", "0").trim());
         islandOn = readOn(); // 远程偏好就绪后重新读取
+        readDrawOptions();
         Conf.subscribe(this::onConfChanged); // 配置实时生效
         if (SystemGlass.wants(processName)) {
             try {
@@ -389,7 +390,38 @@ public class ModuleEntry extends XposedModule {
     private android.view.CompositionSamplingListener sampler;
     private View samplerHost;
     private final android.graphics.Rect sampleRect = new android.graphics.Rect();
+    private final int[] sampleLocation = new int[2];
+    private final android.graphics.Rect requestedSample = new android.graphics.Rect();
     private long lastSampleReg, lastTextScan;
+    private volatile boolean invertEnabled, syncEnabled, transitionEnabled;
+    private volatile int glassStroke;
+
+    private void readDrawOptions() {
+        invertEnabled = !"0".equals(sysProp(PROP_INVERT, "1").trim());
+        syncEnabled = "1".equals(sysProp(PROP_SYNC, "1").trim());
+        transitionEnabled = "1".equals(sysProp(PROP_TRANS, "1").trim());
+        glassStroke = strokeColor();
+    }
+
+    private final View.OnAttachStateChangeListener sampleAttach = new View.OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View v) {}
+        @Override public void onViewDetachedFromWindow(View v) { if (samplerHost == v) stopSampler(); }
+    };
+    private Runnable removeWindowWatch;
+
+    private void watchSampleHost(View host) {
+        host.addOnAttachStateChangeListener(sampleAttach);
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            android.view.ViewTreeObserver observer = host.getViewTreeObserver();
+            android.view.ViewTreeObserver.OnWindowVisibilityChangeListener listener = visibility -> {
+                if (samplerHost == host && visibility != View.VISIBLE) stopSampler();
+            };
+            observer.addOnWindowVisibilityChangeListener(listener);
+            removeWindowWatch = () -> {
+                if (observer.isAlive()) observer.removeOnWindowVisibilityChangeListener(listener);
+            };
+        }
+    }
     private volatile boolean lightBg;
     private boolean invertBroken;
     private float invHi = 0.6f, invLo = 0.5f;
@@ -401,7 +433,7 @@ public class ModuleEntry extends XposedModule {
         try {
             View c = fContainer == null ? null : (View) fContainer.get(anim);
             if (c == null) return;
-            boolean on = !"0".equals(sysProp(PROP_INVERT, "1").trim());
+            boolean on = invertEnabled && c.getWindowVisibility() == View.VISIBLE && c.isShown();
             RectF r = null;
             if (on && fBlurVisible.getBoolean(anim) && !GlassPaint.dot) {
                 Object cap = fMainCapsule.get(anim);
@@ -414,22 +446,25 @@ public class ModuleEntry extends XposedModule {
                 }
             }
             if (r == null || r.isEmpty()) {
-                stopSampler();
-                applyInvert(c, false);
+                if (samplerHost == c) stopSampler();
                 return;
             }
             ensureSampler(c, r);
             applyInvert(c, lightBg);
         } catch (Throwable t) {
+            stopSampler();
             invertBroken = true;
             warn("text invert disabled", t);
         }
     }
 
     private void ensureSampler(View c, RectF r) throws Throwable {
-        int[] loc = new int[2];
+        boolean newHost = samplerHost != c;
+        if (newHost && samplerHost != null) stopSampler();
+        int[] loc = sampleLocation;
         c.getLocationOnScreen(loc);
-        android.graphics.Rect want = new android.graphics.Rect(
+        android.graphics.Rect want = requestedSample;
+        want.set(
                 loc[0] + Math.round(r.left), loc[1] + Math.round(r.top),
                 loc[0] + Math.round(r.right), loc[1] + Math.round(r.bottom));
         if (sampler != null && samplerHost == c
@@ -459,29 +494,40 @@ public class ModuleEntry extends XposedModule {
         android.view.CompositionSamplingListener.register(sampler, c.getDisplay().getDisplayId(), sc, want);
         sampleRect.set(want);
         samplerHost = c;
+        if (newHost) watchSampleHost(c);
         lastSampleReg = now;
         if (DEBUG) diag("sampler -> " + want.toShortString());
     }
 
     private void onLuma(float l) {
+        View h = samplerHost;
+        if (h == null) return;
+        if (!islandOn || !invertEnabled || !h.isShown() || h.getWindowVisibility() != View.VISIBLE) {
+            stopSampler();
+            return;
+        }
         boolean nl = lightBg ? l > invLo : l > invHi;
         if (DEBUG) diag("luma=" + l + " light=" + nl);
         if (nl == lightBg) return;
         lightBg = nl;
-        View h = samplerHost;
-        if (h != null) h.postInvalidateOnAnimation();
+        h.postInvalidateOnAnimation();
     }
 
     private void stopSampler() {
-        if (sampler != null && samplerHost != null) {
+        View host = samplerHost;
+        if (host == null) return;
+        samplerHost = null;
+        host.removeOnAttachStateChangeListener(sampleAttach);
+        if (removeWindowWatch != null) { removeWindowWatch.run(); removeWindowWatch = null; }
+        if (sampler != null) {
             try {
                 android.view.CompositionSamplingListener.unregister(sampler);
             } catch (Throwable ignored) {
             }
         }
-        samplerHost = null;
         sampleRect.setEmpty();
         lightBg = false;
+        applyInvert(host, false);
     }
 
     private void applyInvert(View c, boolean on) {
@@ -564,7 +610,7 @@ public class ModuleEntry extends XposedModule {
     private void syncRegion(Object anim) {
         try {
             if (!fBlurVisible.getBoolean(anim)) { lastRadius = -1f; return; }
-            if (!"1".equals(sysProp(PROP_SYNC, "1").trim())) return;
+            if (!syncEnabled) return;
             Object cap = fMainCapsule.get(anim);
             Object c = fContainer == null ? null : fContainer.get(anim);
             if (cap == null || c == null) return;
@@ -605,7 +651,7 @@ public class ModuleEntry extends XposedModule {
             Object p = fStroke.get(anim);
             if (!(p instanceof Paint)) return;
             boolean glass = fBlurVisible.getBoolean(anim) && !GlassPaint.dot;
-            int want = glass ? strokeColor() : STROKE_ORIG;
+            int want = glass ? glassStroke : STROKE_ORIG;
             if (((Paint) p).getColor() != want) {
                 ((Paint) p).setColor(want);
                 if (DEBUG) diag("stroke -> #" + Integer.toHexString(want));
@@ -662,7 +708,7 @@ public class ModuleEntry extends XposedModule {
             if (r == null || r.width() < 2f || r.height() < 2f) { forceWhy = "rect=" + r; return false; }
             // 原版在"应用收回到原子岛"的弹簧动画期间（约 1s，onSpringEnded 才清标志）不开材质，表现为首次出现延迟。
             // 默认忽略该标志、动画期间也保持玻璃；persist.land.island_glass_trans=0 可恢复原版行为。
-            if (!"1".equals(sysProp(PROP_TRANS, "1").trim()) && Boolean.TRUE.equals(mIsAppTransition.invoke(cap))) {
+            if (!transitionEnabled && Boolean.TRUE.equals(mIsAppTransition.invoke(cap))) {
                 forceWhy = "appTransition";
                 return false;
             }
@@ -746,9 +792,13 @@ public class ModuleEntry extends XposedModule {
                 // 直接退出原子岛进程，由系统重新拉起，按新开关得到干净的原版 / 模块状态
                 android.os.Process.killProcess(android.os.Process.myPid());
             }
+            if (!v) stopSamplerIfDisabled();
             return;
         }
         if (!key.startsWith("island_glass")) return;
+        boolean wasInverting = invertEnabled;
+        readDrawOptions();
+        if (wasInverting && !invertEnabled) stopSamplerIfDisabled();
         View[] views;
         synchronized (applied) {
             views = applied.keySet().toArray(new View[0]);
@@ -764,6 +814,12 @@ public class ModuleEntry extends XposedModule {
                 }
             });
         }
+    }
+
+    private void stopSamplerIfDisabled() {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (!islandOn || !invertEnabled) stopSampler();
+        });
     }
 
     private void reapply(View v) throws Throwable {

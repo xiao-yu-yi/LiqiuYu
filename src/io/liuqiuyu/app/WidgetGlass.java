@@ -23,24 +23,37 @@ import io.github.libxposed.api.XposedModule;
 
 final class WidgetGlass {
     static final String LAUNCHER = "com.bbk.launcher2";
-    private record Applied(WeakReference<View> plate, Drawable drawable, int alpha, WeakReference<View> cover, float coverAlpha, int style, int w, int h) {}
+    private record Applied(WeakReference<View> plate, Drawable drawable, int alpha, WeakReference<View> cover, float coverAlpha, int style, int w, int h, float blur, float refr) {}
     private final WeakHashMap<ViewGroup, Applied> hosts = new WeakHashMap<>();
     private static final String MONTH = "com.vivo.widget.calendar.newmonthwidget.MonthWidgetLayout";
     private final java.util.Set<Class<?>> calendarClasses = new java.util.HashSet<>();
     private XposedModule module;
-    private Method force, region, clear, launcherInfo;
+    private Method force, region, clear, launcherInfo, setBlur, setRefraction;
+    private float blur, refr;
     private boolean enabled;
+
+    private void readOptions() {
+        enabled = "1".equals(Conf.get("widget_glass", "0"));
+        blur = SystemGlass.num("sysglass_folder_blur", .075f, .3f);
+        refr = SystemGlass.num("sysglass_folder_refr", 160f, 300f);
+    }
 
     void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
         this.module = module;
         force = View.class.getMethod("setMaterialForce", int.class, int.class);
         region = View.class.getMethod("setMaterialRegion", RectF.class, float.class);
         clear = View.class.getMethod("clearMaterial");
-        enabled = "1".equals(Conf.get("widget_glass", "0"));
+        setBlur = View.class.getMethod("setMaterialBlurRadius", float.class);
+        setRefraction = View.class.getMethod("setGlassEffectCustomized", float.class, float.class);
+        readOptions();
         Handler main = new Handler(Looper.getMainLooper());
         Conf.subscribe(key -> {
-            if ("widget_glass".equals(key)) main.post(() -> {
-                enabled = "1".equals(Conf.get(key, "0"));
+            if ("widget_glass".equals(key) || "sysglass_folder_blur".equals(key) || "sysglass_folder_refr".equals(key)
+                    || Pack.trigger("sysglass").equals(key)) main.post(() -> {
+                boolean wasEnabled = enabled;
+                float oldBlur = blur, oldRefr = refr;
+                readOptions();
+                if (enabled == wasEnabled && (!enabled || oldBlur == blur && oldRefr == refr)) return;
                 for (ViewGroup host : new ArrayList<>(hosts.keySet())) refresh(host);
             });
         });
@@ -171,7 +184,7 @@ final class WidgetGlass {
         int style = (host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? 411 : 409;
         if (old != null && target != null && old.plate.get() == target && old.cover.get() == cover
                 && (cover != null || old.drawable == target.getBackground())
-                && old.style == style && old.w == target.getWidth() && old.h == target.getHeight()) {
+                && old.style == style && old.blur == blur && old.refr == refr && old.w == target.getWidth() && old.h == target.getHeight()) {
             if (MONTH.equals(target.getClass().getName())) {
                 int tint = Math.round(old.alpha * .18f);
                 if (old.drawable.getAlpha() != tint) old.drawable.setAlpha(tint);
@@ -199,11 +212,13 @@ final class WidgetGlass {
             if (r <= 0) r = host.getResources().getDimension(android.R.dimen.system_app_widget_background_radius);
             if (!Boolean.TRUE.equals(force.invoke(target, style, 2))) return;
             try {
+                setBlur.invoke(target, blur);
+                setRefraction.invoke(target, refr, 32f);
                 region.invoke(target, new RectF(0, 0, target.getWidth(), target.getHeight()), r);
             } catch (ReflectiveOperationException e) { clear.invoke(target); throw e; }
             int alpha = bg != null ? bg.getAlpha() : 0;
             float coverAlpha = cover != null ? cover.getAlpha() : 0;
-            hosts.put(host, new Applied(new WeakReference<>(target), bg, alpha, new WeakReference<>(cover), coverAlpha, style, target.getWidth(), target.getHeight()));
+            hosts.put(host, new Applied(new WeakReference<>(target), bg, alpha, new WeakReference<>(cover), coverAlpha, style, target.getWidth(), target.getHeight(), blur, refr));
             if (cover != null) cover.setAlpha(coverAlpha * .18f);
             else bg.setAlpha(Math.round(alpha * .18f));
         } catch (ReflectiveOperationException e) { Log.w("LiuqiuYu", "widget glass", e); }
