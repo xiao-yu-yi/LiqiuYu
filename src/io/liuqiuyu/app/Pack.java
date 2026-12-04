@@ -42,7 +42,7 @@ final class Pack {
                     {"sysglass_zero_blur", "1.25"}, {"sysglass_bg_blur", "1.5"}, {"sysglass_refr", "1.35"},
                     {"sysglass_refr_r", "1.2"}, {"sysglass_light", "1.5"}, {"sysglass_light_w", "1.1"},
                     {"sysglass_volume_fallback", "0"}, {"sysglass_panel_optics", "0"}, {"sysglass_control_fill", "0.25"},
-                    {"sysglass_folder_blur", "0.075"}, {"sysglass_folder_refr", "160"},
+                    {"sysglass_folder_blur", "0.075"}, {"sysglass_folder_refr", "160"}, {"sysglass_liquid_edge", "0"},
             },
             {
                     {"nc_bigclock", "1"}, {"nc_clock_scale", "2"}, {"nc_clock_offset", "42"},
@@ -67,53 +67,85 @@ final class Pack {
     }
 
     // Only appearance values belong to a style; layout, scope and diagnostics stay untouched.
-    static final String[] STYLES = {"清透折射", "音量玻璃", "无色水晶"};
-    static final String[][] STYLE_VALUES = {
-            {"sysglass_tint", "0.30", "1.15", "0.10"}, {"sysglass_blur", "0.20", "1.35", "0"},
-            {"sysglass_sat", "1.10", "1.15", "1.00"}, {"sysglass_alpha", "0.95", "0.92", "0.75"},
-            {"sysglass_bg_blur", "0.05", "1.50", "0"}, {"sysglass_refr", "2.25", "1.35", "0.95"},
-            {"sysglass_refr_r", "1.65", "1.20", "0.45"}, {"sysglass_light", "1.80", "1.50", "1.30"},
-            {"sysglass_light_w", "0.75", "1.10", "0.55"}, {"sysglass_control_fill", "0.10", "0.25", "0.05"},
-            {"sysglass_folder_blur", "0.010", "0.075", "0"}, {"sysglass_folder_refr", "270", "160", "75"},
-            {"sysglass_volume_fallback", "1", "1", "1"}, {"sysglass_panel_optics", "1", "1", "1"},
-            {"island_glass", "strong", "strong", "strong"}, {"island_glass_blur", "0.010", "0.075", "0"},
-            {"island_glass_refr", "270", "160", "75"}, {"island_glass_refr_r", "53", "38", "25"},
-            {"nc_text_glass", "1", "1", "1"}, {"nc_text_glass_tint", "0.35", "1.15", "0.15"},
-            {"nc_text_glass_blur", "0.25", "1.35", "0"}, {"nc_text_glass_sat", "1.10", "1.15", "1.00"},
-            {"nc_text_glass_alpha", "0.95", "0.92", "0.85"}, {"nc_text_glass_refr", "2.25", "1.35", "0.80"},
-            {"nc_text_glass_refr_r", "1.65", "1.20", "0.45"}, {"nc_text_glass_light", "1.80", "1.50", "1.30"},
-            {"nc_text_glass_light_w", "0.75", "1.10", "0.55"}
-    };
+    enum Style {
+        LIQUID(3, "水镜流光", "透明底板 · 液态折射边缘");
 
-    // Preserve custom slider values when upgrading an existing v2.4 crystal slot.
-    static String upgradeCrystal(String key, String value, String currentDefault, boolean fromClearPreset) {
+        // IDs 0 through 2 belonged to retired presets; keep the saved liquid slot at 3.
+        final int id;
+        final String title, description;
+        Style(int id, String title, String description) {
+            this.id = id; this.title = title; this.description = description;
+        }
+        static Style byId(int id) {
+            for (Style style : values()) if (style.id == id) return style;
+            return null;
+        }
+    }
+    static final String[][] STYLE_VALUES = {
+            {"sysglass_tint", "0"}, {"sysglass_blur", "0"},
+            {"sysglass_sat", "1"}, {"sysglass_alpha", "1"},
+            {"sysglass_bg_blur", "0"}, {"sysglass_refr", "2.75"},
+            {"sysglass_refr_r", "0.80"}, {"sysglass_light", "1.30"},
+            {"sysglass_light_w", "0.65"}, {"sysglass_control_fill", "0"},
+            {"sysglass_folder_blur", "0"}, {"sysglass_folder_refr", "285"},
+            {"sysglass_liquid_edge", "1"},
+            {"sysglass_volume_fallback", "1"}, {"sysglass_panel_optics", "1"},
+            {"island_glass", "rim"}, {"island_glass_blur", "0"},
+            {"island_glass_refr", "270"}, {"island_glass_refr_r", "28"},
+            {"nc_text_glass", "1"}, {"nc_text_glass_tint", "0"},
+            {"nc_text_glass_blur", "0"}, {"nc_text_glass_sat", "1.10"},
+            {"nc_text_glass_alpha", "1.00"}, {"nc_text_glass_refr", "1.70"},
+            {"nc_text_glass_refr_r", "1.15"}, {"nc_text_glass_light", "1.55"},
+            {"nc_text_glass_light_w", "0.65"}
+    };
+    static String upgradeLiquidEdge(String key, String value, String currentDefault) {
         String old = switch (key) {
-            case "sysglass_blur", "nc_text_glass_blur" -> "0.05";
-            case "sysglass_alpha" -> "0.75";
-            case "sysglass_refr", "nc_text_glass_refr" -> "1.10";
-            case "sysglass_folder_blur", "island_glass_blur" -> "0.005";
-            case "sysglass_folder_refr", "island_glass_refr" -> "120";
+            case "sysglass_folder_blur" -> "0.035";
+            case "sysglass_blur" -> "0.55";
+            case "sysglass_bg_blur" -> "0.35";
+            case "sysglass_liquid_edge" -> "0";
             default -> null;
         };
-        if (old == null) return value;
-        return same(value, fromClearPreset ? "0" : old) ? currentDefault : value;
+        return old != null && same(value, old) ? currentDefault : value;
     }
 
-    // v2.4 and v2.4.1 used distinct refraction defaults; a custom 0.70 there is not a v2.4.2 default.
-    static String upgradeCrystalEdge(String key, String value, String currentDefault, boolean fromLiquid, boolean fromClear) {
+    static String upgradeClearCentre(String key, String value, String currentDefault) {
         String old = switch (key) {
-            case "sysglass_light", "nc_text_glass_light" -> "0.90";
-            case "sysglass_refr_r", "nc_text_glass_refr_r" -> "0.65";
-            case "sysglass_refr", "nc_text_glass_refr" -> fromLiquid ? "0.70" : null;
+            case "sysglass_tint" -> "0.45";
+            case "sysglass_blur" -> "0.85";
+            case "sysglass_sat" -> "1.25";
+            case "sysglass_alpha" -> "0.95";
+            case "sysglass_bg_blur" -> "0.60";
+            case "sysglass_refr_r" -> "1.35";
+            case "sysglass_light" -> "2.10";
+            case "sysglass_control_fill" -> "0.30";
+            case "sysglass_folder_blur" -> "0.005";
+            case "island_glass" -> "strong";
+            case "island_glass_blur" -> "0.045";
+            case "island_glass_refr_r" -> "45";
+            case "nc_text_glass_blur" -> "0.65";
+            case "nc_text_glass_tint" -> "0.60";
             default -> null;
         };
-        if (old != null) return same(value, old) ? currentDefault : value;
-        return fromLiquid ? value : upgradeCrystal(key, value, currentDefault, fromClear);
+        return old != null && same(value, old) ? currentDefault : value;
+    }
+
+    static String upgradeVisibleRim(String key, String value, String currentDefault, boolean fromClearCentre) {
+        String old = switch (key) {
+            case "sysglass_refr" -> "2.50";
+            case "sysglass_folder_refr" -> "260";
+            case "island_glass_refr" -> "250";
+            case "sysglass_refr_r" -> fromClearCentre ? "0.65" : null;
+            case "sysglass_light" -> fromClearCentre ? "1.05" : null;
+            case "island_glass_refr_r" -> fromClearCentre ? "24" : null;
+            default -> null;
+        };
+        return old != null && same(value, old) ? currentDefault : value;
     }
 
     // Device switches are not shareable. Pack-scoped switches must use their active pk_ keys.
     static void enableSceneSwitches(java.util.function.BiConsumer<String,String> put) {
-        for (String key : new String[]{"sysglass", "island_glass_on", "folder_glass", "widget_glass"}) put.accept(key, "1");
+        for (String key : new String[]{"sysglass", "island_glass_on", "folder_glass", "widget_glass", "dock_glass"}) put.accept(key, "1");
         for (String key : new String[]{"sysglass_panel_optics", "sysglass_volume_fallback", "nc_text_glass"}) put.accept(PK + key, "1");
         put.accept(PK + "sysglass_excl_other", "0");
     }

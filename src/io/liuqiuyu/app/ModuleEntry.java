@@ -91,7 +91,7 @@ public class ModuleEntry extends XposedModule {
                 error("system glass install failed", t);
             }
             try {
-                new ControlGlass().install(this);
+                new ControlGlass(systemGlass).install(this);
             } catch (Throwable t) {
                 error("control glass unavailable", t);
             }
@@ -106,6 +106,8 @@ public class ModuleEntry extends XposedModule {
             catch (ReflectiveOperationException e) { error("widget glass unavailable", e); }
             try { new FolderGlass().install(this, param.getClassLoader()); }
             catch (ReflectiveOperationException e) { error("folder glass unavailable", e); }
+            try { new HotseatGlass().install(this, param.getClassLoader()); }
+            catch (ReflectiveOperationException e) { error("dock glass unavailable", e); }
             return;
         }
         if (SidebarGlass.PKG.equals(processName) && SidebarGlass.PKG.equals(param.getPackageName()) && param.isFirstPackage()) {
@@ -194,6 +196,12 @@ public class ModuleEntry extends XposedModule {
                     float ri = Float.parseFloat(sysProp("persist.land.island_glass_refr", "-1").trim());
                     float rr = Float.parseFloat(sysProp("persist.land.island_glass_refr_r", "-1").trim());
                     Class<?> gc = g.getClass();
+                    if ("rim".equals(sysProp(PROP_GLASS, "folder"))) {
+                        gc.getField("mMaskOpacity_1").setFloat(g, 0f);
+                        gc.getField("mMaskOpacity_2").setFloat(g, 0f);
+                        gc.getField("mMaskOpacity_3").setFloat(g, 0f);
+                        gc.getField("mSaturation").setFloat(g, 1f);
+                    }
                     if (blur >= 0) gc.getField("mBlurRadius").setFloat(g, blur);
                     if (ri >= 0) gc.getField("mRefractionIntensity").setFloat(g, ri);
                     if (rr >= 0) gc.getField("mRefractionRange").setFloat(g, rr);

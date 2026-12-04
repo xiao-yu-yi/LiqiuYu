@@ -87,6 +87,7 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
 
     // Cache configuration outside onDraw; pref changes still refresh visible controls.
     private static volatile boolean volumeEnabled;
+    private static volatile DesktopLens volumeLens;
     private static volatile float volumeFill;
     private static boolean volumeListening;
 
@@ -99,6 +100,8 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
 
     private static void readVolumeSettings() {
         volumeEnabled = enabled("sysglass_volume_fallback");
+        volumeLens = volumeEnabled && "1".equals(Conf.get("sysglass_liquid_edge", "0"))
+                ? DesktopLens.readPanel() : null;
         volumeFill = SystemGlass.num("sysglass_control_fill", .25f, 1f);
     }
 
@@ -183,30 +186,57 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
         Method force = View.class.getMethod("setMaterialForce", int.class, int.class);
         Method clear = View.class.getMethod("clearMaterial");
         Method region = View.class.getMethod("setMaterialRegion", android.graphics.RectF.class, float.class);
-        WeakHashMap<View, Boolean> sliders = new WeakHashMap<>();
+        Method refraction = View.class.getMethod("setGlassEffectCustomized", float.class, float.class);
+        Method resetProgress = progress.getDeclaredMethod("resetView");
+        resetProgress.setAccessible(true);
         WeakHashMap<View, android.graphics.RectF> bounds = new WeakHashMap<>();
+        // resetView replaces or clears the OEM material on row rebind, including on volume-key updates.
+        module.hook(resetProgress).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            View v = (View) chain.getThisObject();
+            boolean owned = bounds.put(v, null) != null;
+            if (owned) clear.invoke(v);
+            Object result = chain.proceed();
+            if (owned) v.invalidate();
+            return result;
+        });
         module.hook(progress.getDeclaredMethod("onDraw", Canvas.class)).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             View v = (View) chain.getThisObject();
-            sliders.put(v, true);
             int level = current.getInt(v), maximum = max.getInt(v);
+            int w = v.getWidth(), h = v.getHeight();
+            DesktopLens lens = volumeLens;
             android.graphics.RectF rect = bounds.get(v);
-            if (!volumeEnabled || maximum <= 0 || level <= 0 || v.getWidth() == 0 || v.getHeight() == 0) {
-                if (rect != null) { clear.invoke(v); bounds.remove(v); }
+            if (rect == null && !bounds.containsKey(v)) bounds.put(v, null);
+            if (!volumeEnabled || maximum <= 0 || level <= 0 || w <= 0 || h <= 0) {
+                if (rect != null) resetProgress.invoke(v);
                 return chain.proceed();
             }
-            float top = v.getHeight() * (1f - Math.min(1f, (float) level / maximum));
-            if (rect == null) {
-                if (!applyOwnedMaterial(force, v)) return chain.proceed();
-                rect = new android.graphics.RectF();
-                bounds.put(v, rect);
+            float top = h * (1f - Math.min(1f, (float) level / maximum));
+            int filled = Math.max(1, Math.round(h - top));
+            try {
+                if (rect == null || lens != null && Math.min(w, filled) != Math.round(Math.min(rect.width(), rect.height()))) {
+                    boolean applied = lens != null ? lens.apply(v, force, refraction, w, filled) : applyOwnedMaterial(force, v);
+                    if (!applied) {
+                        if (rect != null) resetProgress.invoke(v);
+                        return chain.proceed();
+                    }
+                    if (rect == null) bounds.put(v, rect = new android.graphics.RectF());
+                }
+                if (rect.top != top || rect.right != w || rect.bottom != h) {
+                    rect.set(0, top, w, h);
+                    region.invoke(v, rect, Math.min(w, rect.height()) / 2f);
+                }
+            } catch (ReflectiveOperationException e) {
+                bounds.put(v, null);
+                clear.invoke(v);
+                resetProgress.invoke(v);
+                Log.w(TAG, "volume progress material", e);
+                return chain.proceed();
             }
-            if (rect.top != top || rect.right != v.getWidth() || rect.bottom != v.getHeight()) {
-                rect.set(0, top, v.getWidth(), v.getHeight());
-                region.invoke(v, rect, Math.min(rect.width(), rect.height()) / 2f);
-            }
+            // The progress view paints only the solid rectangle; glyphs and input live on separate views.
+            if (lens != null && volumeFill == 0f) return null;
             Paint paint = (Paint) paintField.get(v);
             int alpha = paint.getAlpha();
-            paint.setAlpha(Math.round(alpha * volumeFill));
+            paint.setAlpha(Math.round(alpha * volumeFill * (lens == null ? 1f : .18f)));
             try {
                 float radius = Math.min(rect.width(), rect.height()) / 2f;
                 ((Canvas) chain.getArg(0)).drawRoundRect(rect, radius, radius, paint);
@@ -222,34 +252,47 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
         module.hook(reset).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             View owner = (View) chain.getThisObject();
             View old = (View) plate.get(owner);
-            if (old != null && Boolean.TRUE.equals(frames.get(owner))) {
-                PanelBackground saved = ringColors.remove(old);
-                if (saved != null && old.getBackground() == saved.tint()) old.setBackground(saved.original());
+            boolean oldApplied = Boolean.TRUE.equals(frames.get(owner));
+            Object result = chain.proceed();
+            View bg = (View) plate.get(owner);
+            if (old != null && old != bg && oldApplied) {
+                PanelBackground previous = ringColors.remove(old);
+                if (previous != null && old.getBackground() == previous.tint()) old.setBackground(previous.original());
                 clear.invoke(old);
             }
-            Object result = chain.proceed();
-            frames.put(owner, false);
-            View bg = (View) plate.get(owner);
-            if (bg != null && volumeEnabled) bg.post(() -> {
-                if (!volumeEnabled || !bg.isAttachedToWindow() || bg.getWidth() <= 0 || bg.getHeight() <= 0) return;
-                try {
-                    if (Boolean.TRUE.equals(frames.get(owner)) || bg != plate.get(owner) || !applyOwnedMaterial(force, bg)) return;
-                    frames.put(owner, true);
-                    region.invoke(bg, new android.graphics.RectF(0, 0, bg.getWidth(), bg.getHeight()), Math.min(bg.getWidth(), bg.getHeight()) / 2f);
-                    if (bg.getBackground() instanceof ColorDrawable original) {
-                        ColorDrawable tint = new ColorDrawable(tintColor(original.getColor(), volumeFill * .88f));
-                        bg.setBackground(tint);
-                        ringColors.put(bg, new PanelBackground(original, tint));
-                    }
-                } catch (ReflectiveOperationException e) { Log.w(TAG, "ringer material", e); }
-            });
+            if (bg == null || !volumeEnabled || !bg.isAttachedToWindow() || bg.getWidth() <= 0 || bg.getHeight() <= 0) {
+                if (bg != null && old == bg && oldApplied) {
+                    PanelBackground previous = ringColors.remove(bg);
+                    if (previous != null && bg.getBackground() == previous.tint()) bg.setBackground(previous.original());
+                    clear.invoke(bg);
+                }
+                frames.put(owner, false);
+                return result;
+            }
+            try {
+                PanelBackground saved = ringColors.get(bg);
+                if (!applyOwnedMaterial(force, bg)) {
+                    frames.put(owner, false);
+                    return result;
+                }
+                region.invoke(bg, new android.graphics.RectF(0, 0, bg.getWidth(), bg.getHeight()), Math.min(bg.getWidth(), bg.getHeight()) / 2f);
+                if (bg.getBackground() instanceof ColorDrawable currentBg && (saved == null || currentBg != saved.tint())) {
+                    ColorDrawable tint = new ColorDrawable(tintColor(currentBg.getColor(), volumeFill * .88f));
+                    bg.setBackground(tint);
+                    ringColors.put(bg, new PanelBackground(currentBg, tint));
+                }
+                frames.put(owner, true);
+            } catch (ReflectiveOperationException e) {
+                frames.put(owner, false);
+                Log.w(TAG, "ringer material", e);
+            }
             return result;
         });
         Handler main = new Handler(Looper.getMainLooper());
         Conf.subscribe(key -> {
             if (key != null && key.startsWith("sysglass")) main.post(() -> {
-                for (View v : new ArrayList<>(sliders.keySet())) {
-                    if (bounds.remove(v) != null) try { clear.invoke(v); }
+                for (View v : new ArrayList<>(bounds.keySet())) {
+                    if (v.isAttachedToWindow() && bounds.get(v) != null) try { resetProgress.invoke(v); }
                     catch (ReflectiveOperationException e) { Log.w(TAG, "progress refresh", e); }
                     v.invalidate();
                 }
@@ -287,6 +330,7 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
         nativeBlur.setAccessible(true);
         Method force = View.class.getMethod("setMaterialForce", int.class, int.class);
         Method clear = View.class.getMethod("clearMaterial");
+        Method setRefraction = View.class.getMethod("setGlassEffectCustomized", float.class, float.class);
         Method radius = background.getDeclaredMethod("setMaterialCornerRadius");
         radius.setAccessible(true);
         WeakHashMap<View, VolumeState> states = new WeakHashMap<>();
@@ -309,8 +353,11 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
                     try {
                         Object activeController = controller.get(view);
                         boolean nativeActive = activeController != null && Boolean.TRUE.equals(nativeBlur.invoke(activeController));
-                        if (useGlass && volumeEnabled) {
-                            pending.applied = applyOwnedMaterial(force, view);
+                        if (useGlass) {
+                            DesktopLens lens = volumeLens;
+                            pending.applied = lens != null
+                                    ? lens.apply(view, force, setRefraction, view.getWidth(), view.getHeight())
+                                    : applyOwnedMaterial(force, view);
                             if (pending.applied) radius.invoke(view);
                         } else if (pending.applied) {
                             if (!nativeActive) clear.invoke(view);
@@ -329,8 +376,36 @@ private static final Paint VOLUME_CONTENT_FILTER = new Paint();
         Method reset = background.getDeclaredMethod("resetView");
         reset.setAccessible(true);
         module.hook(reset).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            View view = (View) chain.getThisObject();
             Object result = chain.proceed();
-            states.remove(chain.getThisObject()); // resetView reapplies or clears the native material
+            VolumeState state = states.computeIfAbsent(view, ignored -> new VolumeState());
+            boolean useGlass = volumeEnabled;
+            state.requested = useGlass;
+            if (!useGlass) {
+                state.applied = false;
+                return result;
+            }
+            if (!view.isAttachedToWindow() || view.getWidth() <= 0 || view.getHeight() <= 0) {
+                state.requested = false;
+                state.applied = false;
+                return result;
+            }
+            try {
+                Object activeController = controller.get(view);
+                boolean nativeActive = activeController != null && Boolean.TRUE.equals(nativeBlur.invoke(activeController));
+                DesktopLens lens = volumeLens;
+                state.applied = lens != null
+                        ? lens.apply(view, force, setRefraction, view.getWidth(), view.getHeight())
+                        : applyOwnedMaterial(force, view);
+                if (state.applied) radius.invoke(view);
+                else if (!nativeActive) clear.invoke(view);
+                if (!state.applied) state.requested = false;
+                view.invalidate();
+            } catch (ReflectiveOperationException e) {
+                state.requested = false;
+                state.applied = false;
+                Log.w(TAG, "volume track material restore failed", e);
+            }
             return result;
         });
         Handler main = new Handler(Looper.getMainLooper());

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.liuqiuyu.app"
-    android:versionCode="84"
-    android:versionName="v2.4.5">
+    android:versionCode="85"
+    android:versionName="v2.4.6">
 
 
     <!-- 检查更新：访问 GitHub Release（经国内镜像）并调用系统安装器 -->

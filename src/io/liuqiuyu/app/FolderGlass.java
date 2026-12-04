@@ -22,8 +22,8 @@ final class FolderGlass {
     private int cornerResId = -1;
     private final Rect iconBounds = new Rect();
     private Method iconRect, force, region, clear, setBlur, setRefraction, folderOwner, nativeBackboard;
-    private boolean enabled;
-    private float blur, refr;
+    private boolean enabled, liquid;
+    private DesktopLens optics;
     private int revision;
 
     private static final class State {
@@ -63,6 +63,7 @@ final class FolderGlass {
                     views.put(v, state);
                     v.addOnAttachStateChangeListener(attachment);
                 }
+                if (m.getName().equals("setBackgroundIconDrawable")) state.revision = -1;
                 if (enabled) schedule(v, state);
                 return result;
             });
@@ -70,7 +71,7 @@ final class FolderGlass {
 
         Handler main = new Handler(Looper.getMainLooper());
         Conf.subscribe(key -> {
-            if (key.equals("folder_glass") || key.startsWith("sysglass_folder_") || key.equals(Pack.trigger("sysglass"))) {
+            if (key.equals("folder_glass") || key.startsWith("sysglass")) {
                 main.post(() -> {
                     if (read()) for (View v : new ArrayList<>(views.keySet())) refresh(v);
                 });
@@ -100,12 +101,12 @@ final class FolderGlass {
 
     private boolean read() {
         boolean on = "1".equals(Conf.get("folder_glass", "0"));
-        float b = SystemGlass.num("sysglass_folder_blur", .075f, .3f);
-        float r = SystemGlass.num("sysglass_folder_refr", 160f, 300f);
-        if (enabled == on && blur == b && refr == r) return false;
+        DesktopLens next = DesktopLens.read();
+        boolean edge = "1".equals(Conf.get("sysglass_liquid_edge", "0"));
+        if (enabled == on && liquid == edge && next.equals(optics)) return false;
         enabled = on;
-        blur = b;
-        refr = r;
+        liquid = edge;
+        optics = next;
         revision++;
         return true;
     }
@@ -128,7 +129,13 @@ final class FolderGlass {
     // Only suppress the separate blur view while our icon backboard owns the material.
     private static void replaceNativeBoard(State s, View next) {
         View old = s.hiddenBoard == null ? null : s.hiddenBoard.get();
-        if (old == next) return;
+        if (old == next) {
+            if (next != null && next.getTransitionAlpha() != 0f) {
+                s.boardAlpha = next.getTransitionAlpha();
+                next.setTransitionAlpha(0f);
+            }
+            return;
+        }
         if (old != null && old.getTransitionAlpha() == 0f) old.setTransitionAlpha(s.boardAlpha);
         s.hiddenBoard = next == null ? null : new WeakReference<>(next);
         if (next != null) {
@@ -169,15 +176,13 @@ final class FolderGlass {
             }
 
             int style = SystemGlassSurfaces.volumeStyle(v);
+            radius = optics.cardRadius(bounds.width(), bounds.height(), radius);
             boolean changed = style != s.style || revision != s.revision;
-            if (s.style != style) {
-                if (!Boolean.TRUE.equals(force.invoke(v, style, 2))) { release(v, s); return; }
+            if (changed || s.rect.width() != bounds.width() || s.rect.height() != bounds.height() || s.radius != radius) {
                 s.style = style;
-            }
-            if (changed) {
-                setBlur.invoke(v, blur);
-                setRefraction.invoke(v, refr, 32f);
-                v.invalidate();
+                if (!optics.apply(v, force, setRefraction, bounds.width(), bounds.height(), radius)) {
+                    release(v, s); return;
+                }
             }
             Object owner = folderOwner.invoke(v);
             View board = nativeBackboard.getDeclaringClass().isInstance(owner) ? (View) nativeBackboard.invoke(owner) : null;
@@ -189,12 +194,12 @@ final class FolderGlass {
                 s.radius = radius;
                 s.revision = revision;
             }
-            if (s.background != v.getBackground()) {
+            if (changed || s.background != v.getBackground() || s.background != null && s.background.getAlpha() != s.tintAlpha) {
                 restoreTint(s);
                 if (v.getBackground() != null) {
                     s.background = v.getBackground().mutate();
                     s.originalAlpha = s.background.getAlpha();
-                    s.tintAlpha = Math.round(s.originalAlpha * .18f);
+                    s.tintAlpha = Math.round(s.originalAlpha * optics.backdropTint());
                     s.background.setAlpha(s.tintAlpha);
                 }
             }

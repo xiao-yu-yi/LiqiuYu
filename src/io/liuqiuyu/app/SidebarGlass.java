@@ -24,31 +24,34 @@ final class SidebarGlass {
     void install(XposedModule module) throws ReflectiveOperationException {
         Method force = View.class.getMethod("setMaterialForce", int.class, int.class);
         Method clear = View.class.getMethod("clearMaterial");
+        Method setRefraction = View.class.getMethod("setGlassEffectCustomized", float.class, float.class);
         Handler main = new Handler(Looper.getMainLooper());
         read();
         Conf.subscribe(key -> {
             if (key != null && key.startsWith("sysglass")) main.post(this::read);
         });
         // The edge gesture may stop drawing before its last frame. Style only the expanded dock.
-        installDock(module, force, clear);
+        installDock(module, force, clear, setRefraction);
     }
 
     private static final String DOCK = "com.vivo.sidedockplugin.view.";
     private final WeakHashMap<ClassLoader, Boolean> dockLoaders = new WeakHashMap<>();
 
-    private void installDock(XposedModule module, Method force, Method clear) throws NoSuchMethodException {
+    private void installDock(XposedModule module, Method force, Method clear, Method setRefraction) throws ReflectiveOperationException {
         // SuperCard inflates the dock in UpSlide with its own loader.
         module.hook(View.class.getDeclaredMethod("onAttachedToWindow")).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Class<?> viewClass = chain.getThisObject().getClass();
-            if ((DOCK + "SideDockMainView").equals(viewClass.getName()) && !dockLoaders.containsKey(viewClass.getClassLoader())) {
-                hookDockController(module, viewClass.getClassLoader(), force, clear);
+            String name = viewClass.getName();
+            if ((name.equals(DOCK + "SideDockMainView") || name.equals(DOCK + "SideDockHotseatAppContainer")
+                    || name.equals(DOCK + "SideDockAllBoxAppContainer")) && !dockLoaders.containsKey(viewClass.getClassLoader())) {
+                hookDockController(module, viewClass.getClassLoader(), force, clear, setRefraction);
                 dockLoaders.put(viewClass.getClassLoader(), true);
             }
             return chain.proceed();
         });
     }
 
-    private void hookDockController(XposedModule module, ClassLoader loader, Method force, Method clear) throws ReflectiveOperationException {
+    private void hookDockController(XposedModule module, ClassLoader loader, Method force, Method clear, Method setRefraction) throws ReflectiveOperationException {
         Class<?> c = loader.loadClass(DOCK + "SideDockBackgroundController");
         Field target = c.getDeclaredField("mView"), corners = c.getDeclaredField("mCornerRadius");
         target.setAccessible(true); corners.setAccessible(true);
@@ -57,31 +60,54 @@ final class SidebarGlass {
         Method setCorners = loader.loadClass("com.vivo.aospblur.extension.BlurMaterialExtensions").getDeclaredMethod("setMaterialCornerRadius", View.class, corners.getType());
         update.setAccessible(true); color.setAccessible(true); radii.setAccessible(true); setCorners.setAccessible(true);
         WeakHashMap<Object, Boolean> owners = new WeakHashMap<>();
-        module.hook(update).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Object owner = chain.getThisObject();
-            View v = (View) target.get(owner);
-            if (v == null || Looper.myLooper() != Looper.getMainLooper() || !("app_area".equals(v.getTag()) || (DOCK + "SideDockAllBoxAppContainer").equals(v.getClass().getName()))) return chain.proceed();
-            if (Boolean.TRUE.equals(owners.put(owner, false))) { clear.invoke(v); v.setBackground(null); }
-            Object result = chain.proceed();
-            if (!enabled) return result;
-            Object corner = corners.get(owner);
-            if (corner == null) return result;
-            APPLYING.set(true);
-            try {
-                if (!Boolean.TRUE.equals(force.invoke(v, SystemGlassSurfaces.volumeStyle(v), 2))) return result;
-                owners.put(owner, true);
-                setCorners.invoke(null, v, corner);
-                int tint = (Integer) color.invoke(owner);
-                android.graphics.drawable.GradientDrawable plate = new android.graphics.drawable.GradientDrawable();
-                plate.setCornerRadii((float[]) radii.invoke(owner, corner));
-                plate.setColor((tint & 0xffffff) | (Math.round(255 * fill) << 24));
-                v.setBackground(plate);
-            } finally { APPLYING.remove(); }
-            return result;
-        });
+        WeakHashMap<Object, View.OnLayoutChangeListener> layouts = new WeakHashMap<>();
+        // Both containers construct the controller on attach. init() binds the first
+        // background before a state transition is necessarily delivered.
+        for (Method bind : new Method[]{c.getDeclaredMethod("init"), update}) {
+            module.hook(bind).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                Object owner = chain.getThisObject();
+                View v = (View) target.get(owner);
+                if (v == null || Looper.myLooper() != Looper.getMainLooper() || !("app_area".equals(v.getTag()) || "sidedock_allbox_bg".equals(v.getTag())
+                        || (DOCK + "SideDockAllBoxAppContainer").equals(v.getClass().getName()))) return chain.proceed();
+                if (!layouts.containsKey(owner)) {
+                    java.lang.ref.WeakReference<Object> ref = new java.lang.ref.WeakReference<>(owner);
+                    View.OnLayoutChangeListener onSize = (view, l, t, r, b, ol, ot, or, ob) -> {
+                        if (!enabled || r <= l || b <= t || r-l == or-ol && b-t == ob-ot) return;
+                        view.post(() -> {
+                            Object controller = ref.get();
+                            if (controller == null || !owners.containsKey(controller) || !enabled || !view.isAttachedToWindow()) return;
+                            try { update.invoke(controller); }
+                            catch (ReflectiveOperationException e) { android.util.Log.w("LiuqiuYu", "sidebar layout refresh", e); }
+                        });
+                    };
+                    layouts.put(owner, onSize);
+                    v.addOnLayoutChangeListener(onSize);
+                }
+                if (Boolean.TRUE.equals(owners.put(owner, false))) { clear.invoke(v); v.setBackground(null); }
+                Object result = chain.proceed();
+                if (!enabled || v.getWidth() <= 0 || v.getHeight() <= 0) return result;
+                Object corner = corners.get(owner);
+                if (corner == null) return result;
+                APPLYING.set(true);
+                try {
+                    if (!DesktopLens.readPanel().apply(v, force, setRefraction, v.getWidth(), v.getHeight())) return result;
+                    owners.put(owner, true);
+                    setCorners.invoke(null, v, corner);
+                    int tint = (Integer) color.invoke(owner);
+                    android.graphics.drawable.GradientDrawable plate = new android.graphics.drawable.GradientDrawable();
+                    plate.setCornerRadii((float[]) radii.invoke(owner, corner));
+                    plate.setColor((tint & 0xffffff) | (Math.round(255 * fill) << 24));
+                    v.setBackground(plate);
+                } finally { APPLYING.remove(); }
+                return result;
+            });
+        }
         module.hook(c.getDeclaredMethod("onDestroy")).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object owner = chain.getThisObject();
-            if (Boolean.TRUE.equals(owners.remove(owner))) clear.invoke(target.get(owner));
+            View v = (View) target.get(owner);
+            View.OnLayoutChangeListener onSize = layouts.remove(owner);
+            if (v != null && onSize != null) v.removeOnLayoutChangeListener(onSize);
+            if (Boolean.TRUE.equals(owners.remove(owner)) && v != null) clear.invoke(v);
             return chain.proceed();
         });
         Handler main = new Handler(Looper.getMainLooper());

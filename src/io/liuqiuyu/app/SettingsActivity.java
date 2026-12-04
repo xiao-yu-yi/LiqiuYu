@@ -92,6 +92,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle b) {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         super.onCreate(b);
+        refreshStyleName();
         island = PAGE_ISLAND.equals(getIntent().getStringExtra(EXTRA_PAGE));
         sysglass = PAGE_SYSGLASS.equals(getIntent().getStringExtra(EXTRA_PAGE));
         nc = PAGE_NC.equals(getIntent().getStringExtra(EXTRA_PAGE));
@@ -707,7 +708,7 @@ public class SettingsActivity extends Activity {
         heading("外观", true);
         c = card();
         c.segmented("材质强度", null, "persist.land.island_glass", "folder",
-                new String[]{"strong", "medium", "folder"}, new String[]{"强", "中", "T0"});
+                new String[]{"strong", "medium", "folder", "rim"}, new String[]{"强", "中", "T0", "清边"});
         c.toggle("深浅色反相", "背景偏亮时反色文字、音乐按钮与进度条", "persist.land.island_glass_invert", "1");
         heading("动画与刷新", true);
         c = card();
@@ -734,45 +735,61 @@ public class SettingsActivity extends Activity {
     private void buildStylePacks() {
         heading("玻璃预设", true);
         Card styles = card();
-        String[] descriptions = {"清晰透底 · 边缘强折射", "侧边音量条材质", "零模糊 · 窄边折射"};
-        for (int i = 0; i < Pack.STYLES.length; i++) {
-            final int slot = i;
-            styles.link(Pack.STYLES[i], descriptions[i], () -> new DialogBuilder()
-                    .setTitle(Pack.STYLES[slot])
-                    .setMessage("全部支持场景会开启系统玻璃、原子岛、面板与音量玻璃、通知时钟文字、桌面文件夹和小组件，并取消其他系统弹窗排除。需在 LSPosed 勾选系统界面、系统界面插件、侧边栏和系统桌面。")
-                    .setPositiveButton("应用到全部支持场景", (dialog, w) -> selectStyle(slot, true))
-                    .setNeutralButton("仅应用预设外观", (dialog, w) -> selectStyle(slot, false))
+        for (Pack.Style style : Pack.Style.values()) {
+            styles.link(style.title, style.description, () -> new DialogBuilder()
+                    .setTitle(style.title)
+                    .setMessage("全部支持场景会开启系统玻璃、原子岛、控制中心、消息通知卡、侧边栏与音量玻璃、通知时钟文字，以及桌面底栏、文件夹和支持的小组件，并取消其他系统弹窗排除。需在 LSPosed 勾选系统界面、系统界面插件、侧边栏和系统桌面。覆盖安装新版后请重启手机一次，让这几个进程都加载新版模块。")
+                    .setPositiveButton("应用到全部支持场景", (dialog, w) -> selectStyle(style, true))
+                    .setNeutralButton("仅应用预设外观", (dialog, w) -> selectStyle(style, false))
                     .setNegativeButton("取消", null).show());
         }
     }
 
-    private void selectStyle(int slot, boolean allScenes) {
+    private void refreshStyleName() {
+        int id = ui().getInt("glass_style_slot", -1);
+        Pack.Style style = Pack.Style.byId(id);
+        if (id >= 0 && id <= 2) {
+            ui().edit().remove("glass_style_slot").putString(K_PACK_NAME, "自定义外观").apply();
+        } else if (style != null && !style.title.equals(ui().getString(K_PACK_NAME, ""))) {
+            ui().edit().putString(K_PACK_NAME, style.title).apply();
+        }
+    }
+
+    private void selectStyle(Pack.Style style, boolean allScenes) {
         if (!Prop.remote()) { toast(WRITE_FAIL); return; }
         java.util.Map<String,String> values = currentValues();
-        int last = ui().getInt("glass_style_slot", -1);
+        Pack.Style last = Pack.Style.byId(ui().getInt("glass_style_slot", -1));
         android.content.SharedPreferences.Editor cache = ui().edit();
         for (String[] row : Pack.STYLE_VALUES) {
             String key = row[0];
-            if (last >= 0 && last < Pack.STYLES.length && Prop.using(Pack.section(key))
+            if (last != null && Prop.using(Pack.section(key))
                     && !Prop.raw(Pack.PK + key, "").isEmpty())
-                cache.putString("style_" + last + "_" + key, values.get(key));
+                cache.putString("style_" + last.id + "_" + key, values.get(key));
         }
         cache.apply();
-        boolean upgradeCrystal = slot == 2 && !ui().getBoolean("crystal_edge_defaults", false);
-        boolean fromLiquid = ui().getBoolean("crystal_liquid_defaults", false);
-        boolean fromClear = ui().getBoolean("crystal_clear_defaults", false);
+        boolean liquid = style == Pack.Style.LIQUID;
+        boolean upgradeLiquid = liquid && !ui().getBoolean("ios27_edge_defaults", false);
+        boolean upgradeCentre = liquid && !ui().getBoolean("ios27_clear_centre", false);
+        boolean upgradeRim = liquid && !ui().getBoolean("ios27_visible_rim", false);
+        String prefix = "style_" + style.id + "_";
         for (String[] row : Pack.STYLE_VALUES) {
-            String value = ui().getString("style_" + slot + "_" + row[0], row[slot + 1]);
-            values.put(row[0], upgradeCrystal ? Pack.upgradeCrystalEdge(row[0], value, row[slot + 1], fromLiquid, fromClear) : value);
+            String def = row[1];
+            String value = ui().getString(prefix + row[0], def);
+            if (upgradeLiquid) value = Pack.upgradeLiquidEdge(row[0], value, def);
+            if (upgradeCentre) value = Pack.upgradeClearCentre(row[0], value, def);
+            if (upgradeRim) value = Pack.upgradeVisibleRim(row[0], value, def, !upgradeCentre);
+            values.put(row[0], value);
         }
         if (!Prop.writePack(values, java.util.Arrays.asList(Pack.SECTIONS), allScenes)) { toast(WRITE_FAIL); return; }
         android.content.SharedPreferences.Editor selected = ui().edit();
-        if (upgradeCrystal) {
-            for (String[] row : Pack.STYLE_VALUES) selected.putString("style_2_" + row[0], values.get(row[0]));
-            selected.putBoolean("crystal_edge_defaults", true);
+        if (upgradeLiquid || upgradeCentre || upgradeRim) {
+            selected.putBoolean("ios27_visible_rim", true);
+            selected.putBoolean("ios27_clear_centre", true);
+            for (String[] row : Pack.STYLE_VALUES) selected.putString(prefix + row[0], values.get(row[0]));
+            selected.putBoolean("ios27_edge_defaults", true);
         }
-        selected.putInt("glass_style_slot", slot).putString(K_PACK_NAME, Pack.STYLES[slot]).apply();
-        toast("已使用「" + Pack.STYLES[slot] + "」" + (allScenes ? "，已开启全部支持场景" : ""));
+        selected.putInt("glass_style_slot", style.id).putString(K_PACK_NAME, style.title).apply();
+        toast("已使用「" + style.title + "」" + (allScenes ? "，已开启全部支持场景" : ""));
         rebuild();
     }
 
@@ -797,11 +814,12 @@ public class SettingsActivity extends Activity {
         c = card();
         c.toggle("小组件液态玻璃", "支持的底板使用下方桌面模糊与折射 · 需要勾选系统桌面作用域", "persist.land.widget_glass", "0");
 
-        heading("桌面文件夹", true);
+        heading("桌面底栏与文件夹", true);
         c = card();
+        c.toggle("底栏液态玻璃", "作用于系统 Dock 底板，不改动图标", "persist.land.dock_glass", "0");
         c.toggle("文件夹液态玻璃", "仅修改收起时的图标底板 · 需要勾选系统桌面作用域", "persist.land.folder_glass", "0");
-        c.slider("桌面底板模糊", "文件夹和已支持的小组件共用，越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
-        c.slider("桌面底板折射强度", "文件夹和已支持的小组件共用", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
+        c.slider("桌面底板模糊", "底栏、文件夹和已支持的小组件共用，越小越清晰", "persist.land.sysglass_folder_blur", "0.075", 0f, 0.3f, 0.005f, false, 3);
+        c.slider("桌面底板折射强度", "底栏、文件夹和已支持的小组件共用", "persist.land.sysglass_folder_refr", "160", 0f, 300f, 5f, false, 0);
 
         heading("材质与通透", true);
         c = card();
